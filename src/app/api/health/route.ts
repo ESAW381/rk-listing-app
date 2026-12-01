@@ -31,13 +31,7 @@ export async function GET(req: Request) {
     const ref = base.username.split(".")[1] ?? "";
     const role = base.username.split(".")[0];
     const region = base.hostname.match(/(?:aws-\d-)?([a-z]+-[a-z]+-\d)\.pooler/)?.[1] ?? "us-east-1";
-    const candidates = [
-      { host: `aws-0-${region}.pooler.supabase.com`, port: 6543, user: `${role}.${ref}` },
-      { host: `aws-1-${region}.pooler.supabase.com`, port: 6543, user: `${role}.${ref}` },
-      { host: `aws-0-${region}.pooler.supabase.com`, port: 5432, user: `${role}.${ref}` },
-      { host: `aws-1-${region}.pooler.supabase.com`, port: 5432, user: `${role}.${ref}` },
-      { host: `db.${ref}.supabase.co`, port: 5432, user: role },
-    ];
+    const candidates = [0, 1, 2, 3].map((n) => ({ host: `aws-${n}-${region}.pooler.supabase.com`, port: 6543, user: `${role}.${ref}` }));
     out.diag = await Promise.all(
       candidates.map(async (c) => {
         const db = postgres({
