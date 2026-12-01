@@ -17,6 +17,12 @@ Batch doc → checked SKU records → photos from Drive → copy-ready listings 
 4. **Listing packs.** Per platform, every field ready to copy, editable (edits are saved per SKU and platform), plus a photo zip resized from the masters. The website-only book footer is never included.
 5. **Mark as uploaded.** Records who uploaded what, where, and when.
 
+## Live
+
+- App: https://rk-listing-app.vercel.app (Vercel project `rk-listing-app`, deploys on every push to `main`)
+- Database: Supabase project `rk-listing-app` (us-east-1), private schema `rk`, login role `rk_app`
+- Health: `/api/health` shows whether the database and settings are reachable (no data)
+
 ## Setup
 
 1. **Database.** Create a Supabase project (or use any Postgres 14+). Put the transaction-pooler connection string in `DATABASE_URL`, then run:
