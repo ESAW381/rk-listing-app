@@ -6,7 +6,8 @@ import { revalidatePath } from "next/cache";
 import { PLATFORMS, type Platform } from "@/config/business";
 import { SESSION_COOKIE, canApprovePrices, checkPassword, signSession, teamMembers } from "@/lib/auth";
 import { requireMember } from "@/lib/session";
-import { parseDocx } from "@/lib/doc/parse";
+import { parseDocx, type ParsedDoc } from "@/lib/doc/parse";
+import { z } from "zod";
 import * as repo from "@/lib/repo";
 import { refreshDriveIndex, refreshMedia } from "@/lib/drive/sync";
 import { driveIdFromLink, googleDrive } from "@/lib/drive/client";
@@ -74,6 +75,10 @@ export async function importDocAction(_: ActionResult | null, form: FormData): P
   } catch (e) {
     return { ok: false, message: `Couldn't read that file: ${(e as Error).message}` };
   }
+  return finishImport(doc, name, me);
+}
+
+async function finishImport(doc: ParsedDoc, name: string, me: string): Promise<ActionResult> {
   if (!doc.skus.length) return { ok: false, message: "No SKUs found. Is this a batch doc?" };
   const s = await repo.importDoc(doc, name, me);
 
@@ -85,9 +90,47 @@ export async function importDocAction(_: ActionResult | null, form: FormData): P
   } catch (e) {
     photoNote = ` Photos not checked: ${(e as Error).message}`;
   }
-  revalidatePath("/");
+  revalidatePath("/", "layout");
   const warn = s.warnings.length ? ` ${s.warnings.length} warning(s) logged.` : "";
   return { ok: true, message: `Imported ${s.skus} SKUs in ${s.batches} batch(es): ${s.created} new, ${s.updated} updated.${photoNote}${warn}` };
+}
+
+/** Shape of a doc parsed in the browser (thumbnails already shrunk, as base64). */
+const ParsedPayload = z.object({
+  fileName: z.string().max(300),
+  batches: z.array(z.object({ header: z.string(), date: z.string().nullable(), count: z.number().nullable(), team: z.string().nullable() })).max(50),
+  skus: z
+    .array(
+      z.object({
+        sku: z.string().regex(/^\d{4,6}[A-Za-z]?$/),
+        note: z.string(),
+        batchHeader: z.string().nullable(),
+        group: z.string().nullable(),
+        fields: z.record(z.string(), z.string()),
+        fieldOrder: z.array(z.string()),
+        statusLine: z.string().nullable(),
+        thumbnail: z.object({ mime: z.string(), b64: z.string().max(400_000) }).nullable(),
+      }),
+    )
+    .max(500),
+  warnings: z.array(z.string()).max(1000),
+});
+
+/** Upload path: the browser reads the .docx (often 30+ MB), the server only receives the parsed result (~1 MB). */
+export async function importParsedAction(payload: unknown): Promise<ActionResult> {
+  const me = await requireMember();
+  const parsed = ParsedPayload.safeParse(payload);
+  if (!parsed.success) return { ok: false, message: "The parsed doc was not in the expected format." };
+  const p = parsed.data;
+  const doc: ParsedDoc = {
+    batches: p.batches,
+    warnings: p.warnings,
+    skus: p.skus.map((s) => ({
+      ...s,
+      thumbnail: s.thumbnail ? { mime: s.thumbnail.mime, data: Uint8Array.from(Buffer.from(s.thumbnail.b64, "base64")) } : null,
+    })),
+  };
+  return finishImport(doc, p.fileName, me);
 }
 
 export async function refreshDriveAction(): Promise<ActionResult> {

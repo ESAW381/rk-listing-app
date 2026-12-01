@@ -28,7 +28,7 @@ export type ParsedSku = {
   fields: Record<string, string>; // label -> value (multi-paragraph values joined with \n)
   fieldOrder: string[];
   statusLine: string | null;
-  thumbnail: { mime: string; data: Buffer } | null;
+  thumbnail: { mime: string; data: Uint8Array } | null;
 };
 
 export type ParsedBatch = {
@@ -136,7 +136,7 @@ export function parseHeader(line: string): ParsedBatch | null {
 /** Core state machine over paragraphs. Pure — exported for tests. */
 export function parseParagraphs(
   paras: RawParagraph[],
-  images: Map<string, { mime: string; data: Buffer }> = new Map(),
+  images: Map<string, { mime: string; data: Uint8Array }> = new Map(),
 ): ParsedDoc {
   const batches: ParsedBatch[] = [];
   const skus: ParsedSku[] = [];
@@ -229,13 +229,14 @@ export function parseParagraphs(
 }
 
 /** Parse a .docx buffer. */
-export async function parseDocx(buf: Buffer | ArrayBuffer | Uint8Array): Promise<ParsedDoc> {
+/** Works in Node and in the browser (no Node-only APIs). */
+export async function parseDocx(buf: ArrayBuffer | Uint8Array | Blob): Promise<ParsedDoc> {
   const zip = await JSZip.loadAsync(buf);
   const docFile = zip.file("word/document.xml");
   if (!docFile) throw new Error("Not a Word document (word/document.xml missing)");
   const xml = await docFile.async("string");
 
-  const images = new Map<string, { mime: string; data: Buffer }>();
+  const images = new Map<string, { mime: string; data: Uint8Array }>();
   const relsFile = zip.file("word/_rels/document.xml.rels");
   if (relsFile) {
     const rels = await relsFile.async("string");
@@ -247,7 +248,7 @@ export async function parseDocx(buf: Buffer | ArrayBuffer | Uint8Array): Promise
       if (!f) continue;
       const ext = target.split(".").pop()!.toLowerCase();
       const mime = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : "image/jpeg";
-      images.set(id, { mime, data: Buffer.from(await f.async("uint8array")) });
+      images.set(id, { mime, data: await f.async("uint8array") });
     }
   }
   return parseParagraphs(paragraphsFromXml(xml), images);

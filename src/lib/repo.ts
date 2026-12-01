@@ -34,7 +34,7 @@ export async function importDoc(doc: ParsedDoc, fileName: string, actor: string)
       const batchId = p.batchHeader ? (batchIds.get(p.batchHeader) ?? null) : null;
       const [r] = await tx`
         insert into skus (sku, batch_id, doc_index, record, thumbnail, thumbnail_mime)
-        values (${rec.sku}, ${batchId}, ${i}, ${tx.json(rec as never)}, ${p.thumbnail?.data ?? null}, ${p.thumbnail?.mime ?? null})
+        values (${rec.sku}, ${batchId}, ${i}, ${tx.json(rec as never)}, ${p.thumbnail ? Buffer.from(p.thumbnail.data) : null}, ${p.thumbnail?.mime ?? null})
         on conflict (sku) do update set
           batch_id = excluded.batch_id, doc_index = excluded.doc_index, record = excluded.record,
           thumbnail = coalesce(excluded.thumbnail, skus.thumbnail),
