@@ -1,0 +1,180 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { PLATFORMS, type Platform } from "@/config/business";
+import { SESSION_COOKIE, canApprovePrices, checkPassword, signSession, teamMembers } from "@/lib/auth";
+import { requireMember } from "@/lib/session";
+import { parseDocx } from "@/lib/doc/parse";
+import * as repo from "@/lib/repo";
+import { refreshDriveIndex, refreshMedia } from "@/lib/drive/sync";
+import { driveIdFromLink, googleDrive } from "@/lib/drive/client";
+
+export type ActionResult = { ok: boolean; message: string };
+
+const asPlatform = (p: FormDataEntryValue | null): Platform => {
+  if (!PLATFORMS.includes(String(p) as Platform)) throw new Error("Unknown platform");
+  return String(p) as Platform;
+};
+
+// ---------- session ----------
+
+export async function login(
+  _: (ActionResult & { member?: string }) | null,
+  form: FormData,
+): Promise<ActionResult & { member?: string }> {
+  const member = String(form.get("member") ?? "");
+  if (!teamMembers().includes(member)) return { ok: false, message: "Pick your name." };
+  if (!checkPassword(String(form.get("password") ?? ""))) return { ok: false, message: "Wrong team password.", member };
+  const jar = await cookies();
+  jar.set(SESSION_COOKIE, signSession(member), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 30 * 24 * 3600,
+    path: "/",
+  });
+  redirect("/");
+}
+
+export async function logout() {
+  (await cookies()).delete(SESSION_COOKIE);
+  redirect("/login");
+}
+
+// ---------- import + drive ----------
+
+export async function importDocAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const me = await requireMember();
+  const link = String(form.get("link") ?? "").trim();
+  const file = form.get("doc");
+  let bytes: Buffer;
+  let name: string;
+  if (link) {
+    const id = driveIdFromLink(link);
+    if (!id) return { ok: false, message: "That doesn't look like a Google Drive or Docs link." };
+    try {
+      const got = await googleDrive.fetchDocx!(id);
+      bytes = got.data;
+      name = got.name;
+    } catch (e) {
+      return { ok: false, message: `Couldn't fetch the doc from Drive: ${(e as Error).message}. Is it shared with the app's service account?` };
+    }
+  } else if (file instanceof File && file.size > 0) {
+    if (!/\.docx$/i.test(file.name)) return { ok: false, message: "Only .docx files are supported. In Google Docs: File → Download → Microsoft Word." };
+    bytes = Buffer.from(await file.arrayBuffer());
+    name = file.name;
+  } else {
+    return { ok: false, message: "Paste the doc's Drive link or choose a .docx file." };
+  }
+  let doc;
+  try {
+    doc = await parseDocx(bytes);
+  } catch (e) {
+    return { ok: false, message: `Couldn't read that file: ${(e as Error).message}` };
+  }
+  if (!doc.skus.length) return { ok: false, message: "No SKUs found. Is this a batch doc?" };
+  const s = await repo.importDoc(doc, name, me);
+
+  // Try to attach photos straight away; failures here don't undo the import.
+  let photoNote = "";
+  try {
+    const r = await refreshMedia(doc.skus.map((x) => x.sku));
+    photoNote = ` Photos found for ${r.found}; ${r.missing.length} waiting for photos.`;
+  } catch (e) {
+    photoNote = ` Photos not checked: ${(e as Error).message}`;
+  }
+  revalidatePath("/");
+  const warn = s.warnings.length ? ` ${s.warnings.length} warning(s) logged.` : "";
+  return { ok: true, message: `Imported ${s.skus} SKUs in ${s.batches} batch(es): ${s.created} new, ${s.updated} updated.${photoNote}${warn}` };
+}
+
+export async function refreshDriveAction(): Promise<ActionResult> {
+  const me = await requireMember();
+  try {
+    const idx = await refreshDriveIndex(me);
+    const media = await refreshMedia(await repo.allSkuIds());
+    revalidatePath("/", "layout");
+    return {
+      ok: true,
+      message: `Scanned ${idx.shoots} shoot folders, ${idx.folders} SKU folders. Photos matched for ${media.found} SKUs; ${media.missing.length} still waiting.`,
+    };
+  } catch (e) {
+    return { ok: false, message: `Drive scan failed: ${(e as Error).message}` };
+  }
+}
+
+export async function recheckPhotosAction(sku: string): Promise<ActionResult> {
+  await requireMember();
+  try {
+    const r = await refreshMedia([sku]);
+    revalidatePath(`/skus/${sku}`);
+    return r.found
+      ? { ok: true, message: "Photos updated." }
+      : { ok: false, message: "No folder for this SKU in the last Drive scan. Run \"Scan Drive\" on the home page if the photos were just added." };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
+}
+
+// ---------- review ----------
+
+export async function approvePriceAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const me = await requireMember();
+  if (!canApprovePrices(me)) return { ok: false, message: "Only price approvers can confirm VWJ prices." };
+  const sku = String(form.get("sku"));
+  const usd = Number(String(form.get("usd") ?? "").replace(/[$,\s]/g, ""));
+  if (!Number.isFinite(usd) || usd <= 0) return { ok: false, message: "Enter a price above 0." };
+  const view = await repo.getSkuView(sku);
+  if (!view) return { ok: false, message: "SKU not found." };
+  await repo.approvePrice(sku, usd, view.rec.priceUsd, me, String(form.get("note") ?? ""));
+  revalidatePath("/", "layout");
+  return { ok: true, message: `Price confirmed at $${usd.toLocaleString()}.` };
+}
+
+export async function resolveFlagAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const me = await requireMember();
+  const note = String(form.get("note") ?? "").trim();
+  if (!note) return { ok: false, message: "Add a short note saying why this is OK." };
+  const sku = String(form.get("sku"));
+  await repo.resolveFlag(sku, String(form.get("code")), me, note);
+  revalidatePath(`/skus/${sku}`);
+  return { ok: true, message: "Cleared." };
+}
+
+export async function reopenFlagAction(form: FormData) {
+  const me = await requireMember();
+  const sku = String(form.get("sku"));
+  await repo.reopenFlag(sku, String(form.get("code")), me);
+  revalidatePath(`/skus/${sku}`);
+}
+
+export async function markUploadedAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const me = await requireMember();
+  const sku = String(form.get("sku"));
+  const platform = asPlatform(form.get("platform"));
+  const view = await repo.getSkuView(sku);
+  if (!view) return { ok: false, message: "SKU not found." };
+  const g = view.gates[platform];
+  if (g.status !== "ready") return { ok: false, message: `Not ready: ${g.reasons.join("; ")}` };
+  const url = String(form.get("url") ?? "").trim() || null;
+  await repo.markUploaded(sku, platform, me, url);
+  revalidatePath("/", "layout");
+  return { ok: true, message: `Marked as uploaded by ${me}.` };
+}
+
+export async function undoUploadedAction(form: FormData) {
+  const me = await requireMember();
+  const sku = String(form.get("sku"));
+  await repo.undoUploaded(sku, asPlatform(form.get("platform")), me);
+  revalidatePath("/", "layout");
+}
+
+export async function saveFieldAction(sku: string, platform: Platform, key: string, value: string | null): Promise<ActionResult> {
+  const me = await requireMember();
+  asPlatform(platform);
+  await repo.saveOverride(sku, platform, key, value, me);
+  revalidatePath(`/skus/${sku}`);
+  return { ok: true, message: value === null ? "Reset to generated text." : "Saved." };
+}

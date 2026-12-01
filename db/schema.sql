@@ -1,0 +1,108 @@
+-- Rug & Kilim listing app schema. Plain Postgres: runs on Supabase or any Postgres 14+.
+-- Safe to run repeatedly.
+
+create table if not exists batches (
+  id            bigserial primary key,
+  header        text not null,
+  shoot_date    date,
+  photo_count   int,
+  team          text,
+  source_file   text,
+  imported_by   text not null,
+  imported_at   timestamptz not null default now()
+);
+-- one row per batch header: re-importing a doc updates the batch instead of duplicating it
+create unique index if not exists batches_header_uq on batches(header);
+
+create table if not exists skus (
+  sku             text primary key,
+  batch_id        bigint references batches(id) on delete set null,
+  doc_index       int not null default 0,      -- position in the batch doc
+  record          jsonb not null,          -- normalised SkuRecord
+  thumbnail       bytea,                   -- reference photo embedded in the doc
+  thumbnail_mime  text,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now()
+);
+create index if not exists skus_batch_idx on skus(batch_id);
+
+-- Every SKU folder found in the Drive master folder (a SKU can appear in more than one shoot).
+create table if not exists drive_index (
+  sku           text not null,
+  folder_id     text not null,
+  path          text not null,
+  shoot_folder  text not null,
+  indexed_at    timestamptz not null default now(),
+  primary key (sku, folder_id)
+);
+
+-- Photos/videos listed from the chosen SKU folder.
+create table if not exists sku_media (
+  sku         text primary key,
+  folder_id   text not null,
+  path        text not null,
+  media       jsonb not null,
+  checked_at  timestamptz not null default now()
+);
+
+-- VWJ: Josh confirms the price before anything uploads.
+create table if not exists price_approvals (
+  sku          text primary key,
+  usd          numeric not null,
+  doc_price    numeric,
+  approved_by  text not null,
+  approved_at  timestamptz not null default now(),
+  note         text
+);
+
+-- A reviewer clears a blocking flag (e.g. a typo in dimensions) with a note.
+create table if not exists flag_resolutions (
+  sku          text not null,
+  code         text not null,
+  resolved_by  text not null,
+  note         text not null default '',
+  resolved_at  timestamptz not null default now(),
+  primary key (sku, code)
+);
+
+-- Who uploaded the SKU to which platform. source = 'doc' (imported from the status line) or 'app'.
+create table if not exists platform_status (
+  sku          text not null,
+  platform     text not null,
+  status       text not null default 'uploaded',
+  uploaded_by  text not null,
+  uploaded_at  timestamptz,
+  external_url text,
+  source       text not null default 'app',
+  primary key (sku, platform)
+);
+
+-- Reviewer edits to a generated listing field.
+create table if not exists overrides (
+  sku         text not null,
+  platform    text not null,
+  field_key   text not null,
+  value       text not null,
+  updated_by  text not null,
+  updated_at  timestamptz not null default now(),
+  primary key (sku, platform, field_key)
+);
+
+-- Append-only activity log.
+create table if not exists events (
+  id      bigserial primary key,
+  sku     text,
+  actor   text not null,
+  action  text not null,
+  detail  jsonb not null default '{}'::jsonb,
+  at      timestamptz not null default now()
+);
+create index if not exists events_sku_idx on events(sku, at desc);
+
+create table if not exists app_state (
+  key    text primary key,
+  value  jsonb not null
+);
+
+-- upgrades for databases created by earlier versions
+alter table skus add column if not exists doc_index int not null default 0;

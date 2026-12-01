@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+:root { color-scheme: light; }
+body { @apply bg-zinc-50 text-zinc-900 antialiased; }
+:focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
+
+@layer components {
+  .btn-primary { @apply inline-flex items-center rounded-md bg-zinc-900 px-3.5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-secondary { @apply inline-flex items-center rounded-md bg-white px-3.5 py-2 text-sm font-medium text-zinc-800 ring-1 ring-inset ring-zinc-300 transition-colors duration-150 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary-sm { @apply inline-flex items-center justify-center rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white transition-colors duration-150 hover:bg-zinc-700 disabled:opacity-50; }
+  .btn-secondary-sm { @apply inline-flex items-center justify-center rounded-md bg-white px-2.5 py-1 text-xs font-medium text-zinc-800 ring-1 ring-inset ring-zinc-300 transition-colors duration-150 hover:bg-zinc-50 disabled:opacity-40; }
+  .btn-ghost-sm { @apply inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-medium text-zinc-600 transition-colors duration-150 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50; }
+  .card { @apply rounded-xl border border-zinc-200 bg-white; }
+  .input { @apply rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm; }
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
