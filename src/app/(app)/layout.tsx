@@ -10,9 +10,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const pending = (await pendingPriceApprovals()).length;
   return (
     <div className="min-h-screen">
-      <header className="border-b border-zinc-200 bg-white">
+      <header className="border-b border-linen-line bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/75 sticky top-0 z-30">
         <nav className="mx-auto flex max-w-6xl items-center gap-6 px-6 py-3 text-sm" aria-label="Main">
-          <Link href="/" className="font-semibold text-zinc-900">Rug &amp; Kilim listings</Link>
+          <Link href="/" className="font-display text-[1.05rem] font-semibold tracking-tight text-zinc-900">Rug &amp; Kilim <span className="font-normal text-zinc-500">listings</span></Link>
           <Link href="/" className="text-zinc-600 hover:text-zinc-900">Batches</Link>
           <Link href="/approvals" className="text-zinc-600 hover:text-zinc-900">
             Price approvals

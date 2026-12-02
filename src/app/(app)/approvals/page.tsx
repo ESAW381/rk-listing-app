@@ -12,7 +12,7 @@ export default async function Approvals() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold">Price approvals</h1>
+        <h1 className="text-[1.7rem] font-semibold">Price approvals</h1>
         <p className="text-sm text-zinc-600">
           SKUs marked VWJ in the doc. Nothing uploads until the price is confirmed here.
           {!can && " You can see the queue; only price approvers can confirm."}

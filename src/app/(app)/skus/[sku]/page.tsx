@@ -64,7 +64,7 @@ export default async function SkuPage({ params, searchParams }: { params: Promis
         <img src={`/api/thumb/${sku}?w=480`} alt={`Reference photo of ${sku} from the batch doc`} className="h-40 w-28 flex-none rounded-lg object-cover ring-1 ring-zinc-200" />
         <div className="min-w-0 flex-1">
           <div className="text-sm text-zinc-500">SKU {sku}{rec.group ? ` · ${rec.group}` : ""}</div>
-          <h1 className="mt-0.5 text-xl font-semibold">{rec.thirdPartyTitle}</h1>
+          <h1 className="mt-0.5 text-2xl font-semibold">{rec.thirdPartyTitle}</h1>
           <p className="mt-1 text-sm text-zinc-600">{rec.dimsFeet} ({rec.widthIn} x {rec.lengthIn} in) · {rec.country} · {rec.circa} · {rec.content}</p>
           <p className="mt-1 text-sm">
             {rec.priceOnRequest ? "Price on request (PUP)" : v.price ? <>${v.price.toLocaleString()}</> : "No price"}

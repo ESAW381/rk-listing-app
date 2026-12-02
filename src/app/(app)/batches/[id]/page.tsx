@@ -14,7 +14,7 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
     <div className="space-y-6">
       <div>
         <Link href="/" className="text-sm text-zinc-500 hover:text-zinc-900">← Batches</Link>
-        <h1 className="mt-1 text-xl font-semibold">{batch.header}</h1>
+        <h1 className="mt-1 text-[1.7rem] font-semibold">{batch.header}</h1>
         <p className="text-sm text-zinc-600">
           {views.length} SKUs{batch.photo_count ? ` · ${batch.photo_count} photographed in this shoot` : ""} · from {batch.source_file}
         </p>

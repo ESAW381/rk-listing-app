@@ -24,7 +24,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
   return (
     <div className="max-w-3xl space-y-8">
-      <h1 className="text-xl font-semibold">Settings</h1>
+      <h1 className="text-[1.7rem] font-semibold">Settings</h1>
 
       <section className="card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">

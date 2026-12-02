@@ -1,7 +1,20 @@
 @import "tailwindcss";
 
 :root { color-scheme: light; }
-body { @apply bg-zinc-50 text-zinc-900 antialiased; }
+/* Warm linen page background (was cool zinc-50); cards stay white so content panels lift off it. */
+body { background-color: var(--color-linen); @apply text-zinc-900 antialiased; }
+
+/* Page and section headings in the display serif; small labels (h3/h4) stay in the UI sans.
+   In the base layer so a utility class on a heading still wins. */
+@layer base {
+  h1, h2 {
+    font-family: var(--font-fraunces), ui-serif, Georgia, serif;
+    font-optical-sizing: auto;
+    letter-spacing: -0.012em;
+  }
+  h1 { line-height: 1.2; }
+  h2 { font-size: 1.125rem; line-height: 1.4; }
+}
 :focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
@@ -14,11 +27,19 @@ body { @apply bg-zinc-50 text-zinc-900 antialiased; }
   .btn-primary-sm { @apply inline-flex items-center justify-center rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white transition-colors duration-150 hover:bg-zinc-700 disabled:opacity-50; }
   .btn-secondary-sm { @apply inline-flex items-center justify-center rounded-md bg-white px-2.5 py-1 text-xs font-medium text-zinc-800 ring-1 ring-inset ring-zinc-300 transition-colors duration-150 hover:bg-zinc-50 disabled:opacity-40; }
   .btn-ghost-sm { @apply inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-medium text-zinc-600 transition-colors duration-150 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50; }
-  .card { @apply rounded-xl border border-zinc-200 bg-white; }
+  .card { @apply rounded-xl border border-linen-line bg-white shadow-[0_1px_2px_rgb(60_45_25/0.04)]; }
   .input { @apply rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm; }
 }
 
+@theme {
+  --color-linen: #f6f2eb;
+  --color-linen-line: #e6dfd3;
+  /* a touch darker than stock zinc-500 so small grey text keeps 4.5:1 contrast on the warm background */
+  --color-zinc-500: #66666e;
+}
+
 @theme inline {
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
