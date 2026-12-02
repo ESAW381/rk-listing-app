@@ -138,11 +138,11 @@ export async function importParsedAction(payload: unknown): Promise<ActionResult
 export async function refreshDriveAction(): Promise<ActionResult> {
   const me = await requireMember();
   try {
-    const r = await scanDrive(me, await repo.allSkuIds());
+    const r = await scanDrive(me);
     revalidatePath("/", "layout");
     return {
       ok: true,
-      message: `Scanned ${r.shoots} shoot folders, ${r.folders} SKU folders. Photos matched for ${r.found} SKUs; ${r.missing.length} still waiting.`,
+      message: `Scanned ${r.shoots} shoot folders, ${r.folders} SKU folders${r.listed ? `; listed photos for ${r.listed} new or changed SKUs` : ""}. ${r.withPhotos} SKUs have photos; ${r.missing.length} still waiting.`,
     };
   } catch (e) {
     return { ok: false, message: `Drive scan failed: ${(e as Error).message}` };
@@ -156,7 +156,7 @@ export async function recheckPhotosAction(sku: string): Promise<ActionResult> {
     let r = await refreshMedia([sku]);
     let scanned: { folders: number; missing: string[] } | null = null;
     if (!r.found) {
-      scanned = await scanDrive(me, await repo.allSkuIds());
+      scanned = await scanDrive(me, [sku]);
       r = { found: scanned.missing.includes(sku) ? 0 : 1, missing: [] };
     }
     revalidatePath("/", "layout");
@@ -262,9 +262,9 @@ export async function saveBridgeAction(_: ActionResult | null, form: FormData): 
   clearDriveCache();
   // first scan straight away, so photos show up without a separate step
   try {
-    const r = await scanDrive(me, await repo.allSkuIds());
+    const r = await scanDrive(me);
     revalidatePath("/", "layout");
-    return { ok: true, message: `Connected. Scanned ${r.folders} SKU folders; photos found for ${r.found} SKUs, ${r.missing.length} still waiting.` };
+    return { ok: true, message: `Connected. Scanned ${r.folders} SKU folders; ${r.withPhotos} SKUs have photos, ${r.missing.length} still waiting.` };
   } catch (e) {
     revalidatePath("/settings");
     return { ok: false, message: `Connected and saved, but the first scan failed: ${(e as Error).message}` };

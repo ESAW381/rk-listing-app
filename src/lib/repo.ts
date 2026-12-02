@@ -83,6 +83,22 @@ export async function driveFolderFor(sku: string): Promise<{ folder_id: string; 
   return { folder_id: rows[0].folder_id, path: rows[0].path, others: rows.length - 1 };
 }
 
+/**
+ * After a Drive scan: SKUs whose photos need listing (never listed, or the newest shoot folder changed),
+ * and SKUs with no folder in Drive at all.
+ */
+export async function mediaWork(): Promise<{ stale: string[]; noFolder: string[]; withPhotos: number }> {
+  const rows = await sql()`
+    select s.sku, m.folder_id as listed, d.folder_id as latest
+    from skus s
+    left join sku_media m using (sku)
+    left join lateral (select folder_id from drive_index di where di.sku = s.sku order by shoot_folder desc limit 1) d on true`;
+  const stale = rows.filter((r) => r.latest && r.listed !== r.latest).map((r) => String(r.sku));
+  const noFolder = rows.filter((r) => !r.latest).map((r) => String(r.sku));
+  const withPhotos = rows.filter((r) => r.latest && r.listed === r.latest).length;
+  return { stale, noFolder, withPhotos };
+}
+
 export async function saveMedia(sku: string, folderId: string, path: string, media: SkuMedia) {
   await sql()`
     insert into sku_media (sku, folder_id, path, media) values (${sku}, ${folderId}, ${path}, ${sql().json(media as never)})

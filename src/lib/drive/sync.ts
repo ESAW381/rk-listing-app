@@ -1,7 +1,7 @@
 import type { DriveApi } from "./client";
 import { getDrive } from "./driver";
 import { crawlMaster, listSkuMedia } from "./indexer";
-import { driveFolderFor, saveDriveIndex, saveMedia, logEvent } from "../repo";
+import { driveFolderFor, saveDriveIndex, saveMedia, logEvent, mediaWork } from "../repo";
 
 export function masterFolderId() {
   const id = process.env.DRIVE_MASTER_FOLDER_ID;
@@ -20,7 +20,7 @@ export async function refreshDriveIndex(actor: string, drive?: DriveApi) {
 }
 
 /** List photos for the given SKUs from their indexed folders. Returns which SKUs still have no folder. */
-export async function refreshMedia(skus: string[], drive?: DriveApi) {
+export async function refreshMedia(skus: string[], drive?: DriveApi, concurrency = 8) {
   const d = drive ?? (await getDrive());
   const missing: string[] = [];
   let found = 0;
@@ -38,21 +38,27 @@ export async function refreshMedia(skus: string[], drive?: DriveApi) {
       found++;
     }
   }
-  await Promise.all(Array.from({ length: 4 }, worker));
+  await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, skus.length)) }, worker));
   return { found, missing };
 }
 
 /**
- * Full scan: rebuild the SKU → folder index, then list photos for every SKU in the app.
- * Logged either way, so a failed scan is visible in the activity log and server logs.
+ * Drive scan: rebuild the SKU → folder index, then list photos only where needed — SKUs never listed,
+ * SKUs whose newest shoot folder changed, plus any SKUs passed in `force` (e.g. the one being rechecked).
+ * Re-listing every SKU on every scan doesn't scale (each folder is a round trip through Google).
+ * Logged either way, so a failed scan shows in the activity log and server logs.
  */
-export async function scanDrive(actor: string, skus: string[]) {
+export async function scanDrive(actor: string, force: string[] = [], driveApi?: DriveApi) {
   try {
-    const drive = await getDrive();
+    const drive = driveApi ?? (await getDrive());
     const idx = await refreshDriveIndex(actor, drive);
-    const media = await refreshMedia(skus, drive);
-    await logEvent(actor, "drive_scan", null, { ...idx, found: media.found, missing: media.missing.length });
-    return { ...idx, ...media };
+    const work = await mediaWork();
+    const todo = [...new Set([...work.stale, ...force.filter((s) => !work.noFolder.includes(s))])];
+    const listed = await refreshMedia(todo, drive);
+    const after = await mediaWork();
+    const result = { ...idx, listed: listed.found, withPhotos: after.withPhotos, missing: after.noFolder };
+    await logEvent(actor, "drive_scan", null, { shoots: idx.shoots, folders: idx.folders, listed: result.listed, withPhotos: result.withPhotos, missing: result.missing.length });
+    return result;
   } catch (e) {
     console.error("[drive-scan] failed:", e);
     await logEvent(actor, "drive_scan_failed", null, { error: (e as Error).message }).catch(() => {});

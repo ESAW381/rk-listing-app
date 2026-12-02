@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { currentMember } from "@/lib/session";
 import { verifyLink } from "@/lib/secrets";
 import { scanDrive } from "@/lib/drive/sync";
-import { allSkuIds } from "@/lib/repo";
 
 export const maxDuration = 300;
 
@@ -16,8 +15,8 @@ export async function GET(req: Request) {
   if (!me) return NextResponse.json({ ok: false, message: "Not allowed" }, { status: 401 });
   const started = Date.now();
   try {
-    const r = await scanDrive(me, await allSkuIds());
-    return NextResponse.json({ ok: true, shoots: r.shoots, folders: r.folders, found: r.found, missing: r.missing, ms: Date.now() - started });
+    const r = await scanDrive(me);
+    return NextResponse.json({ ok: true, shoots: r.shoots, folders: r.folders, listed: r.listed, withPhotos: r.withPhotos, missing: r.missing, ms: Date.now() - started });
   } catch (e) {
     return NextResponse.json({ ok: false, message: (e as Error).message, ms: Date.now() - started });
   }

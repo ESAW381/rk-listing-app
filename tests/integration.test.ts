@@ -4,7 +4,7 @@ import path from "node:path";
 import { parseDocx } from "@/lib/doc/parse";
 import * as repo from "@/lib/repo";
 import { sql } from "@/lib/db";
-import { refreshDriveIndex, refreshMedia } from "@/lib/drive/sync";
+import { refreshDriveIndex, refreshMedia, scanDrive } from "@/lib/drive/sync";
 import { FOLDER_MIME, type DriveApi, type DriveFile } from "@/lib/drive/client";
 
 const fixture = path.join(__dirname, "fixtures/batch.docx");
@@ -57,6 +57,18 @@ describe.skipIf(!run)("database flow", () => {
     expect(r.found).toBe(2);
     expect(r.missing).toHaveLength(40);
     expect((await repo.getSkuView("36518"))!.gates.etsy.status).toBe("ready");
+  });
+
+  it("later scans only list photo folders that are new or changed (plus a forced recheck)", async () => {
+    let listed = 0;
+    const counting = { ...drive, listChildren: async (id: string) => (listed++, drive.listChildren(id)) };
+    const again = await scanDrive("Sajid", [], counting);
+    expect(again).toMatchObject({ listed: 0, withPhotos: 2 });
+    expect(again.missing).toHaveLength(40);
+    const before = listed;
+    const forced = await scanDrive("Sajid", ["36518", "13274"], counting);
+    expect(forced.listed).toBe(1); // 36518 re-listed; 13274 has no folder, so nothing to list
+    expect(listed).toBeGreaterThan(before);
   });
 
   it("VWJ: queue -> Josh confirms -> ready", async () => {
