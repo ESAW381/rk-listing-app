@@ -26,6 +26,9 @@ import {
   undoUploadedAction,
 } from "@/app/actions";
 
+// Drive scans run from this page (server actions) and can take a minute on a large photo folder
+export const maxDuration = 300;
+
 export default async function SkuPage({ params, searchParams }: { params: Promise<{ sku: string }>; searchParams: Promise<{ p?: string }> }) {
   const me = await requireMember();
   const { sku } = await params;

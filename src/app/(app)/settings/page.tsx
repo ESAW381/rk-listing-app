@@ -11,6 +11,9 @@ import { canManageConnections } from "@/lib/auth";
 
 const code = "rounded bg-zinc-100 px-1 font-mono text-[12px]";
 
+// Drive scans run from this page (server actions) and can take a minute on a large photo folder
+export const maxDuration = 300;
+
 export default async function Settings({ searchParams }: { searchParams: Promise<{ etsy?: string }> }) {
   const me = await requireMember();
   const flash = (await searchParams).etsy ?? null;

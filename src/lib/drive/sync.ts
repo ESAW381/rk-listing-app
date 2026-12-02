@@ -41,3 +41,21 @@ export async function refreshMedia(skus: string[], drive?: DriveApi) {
   await Promise.all(Array.from({ length: 4 }, worker));
   return { found, missing };
 }
+
+/**
+ * Full scan: rebuild the SKU → folder index, then list photos for every SKU in the app.
+ * Logged either way, so a failed scan is visible in the activity log and server logs.
+ */
+export async function scanDrive(actor: string, skus: string[]) {
+  try {
+    const drive = await getDrive();
+    const idx = await refreshDriveIndex(actor, drive);
+    const media = await refreshMedia(skus, drive);
+    await logEvent(actor, "drive_scan", null, { ...idx, found: media.found, missing: media.missing.length });
+    return { ...idx, ...media };
+  } catch (e) {
+    console.error("[drive-scan] failed:", e);
+    await logEvent(actor, "drive_scan_failed", null, { error: (e as Error).message }).catch(() => {});
+    throw e;
+  }
+}

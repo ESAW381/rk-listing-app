@@ -9,7 +9,7 @@ import { requireMember } from "@/lib/session";
 import { parseDocx, type ParsedDoc } from "@/lib/doc/parse";
 import { z } from "zod";
 import * as repo from "@/lib/repo";
-import { refreshDriveIndex, refreshMedia } from "@/lib/drive/sync";
+import { refreshMedia, scanDrive } from "@/lib/drive/sync";
 import { driveIdFromLink } from "@/lib/drive/client";
 import { bridgeConfig, clearDriveCache, driveMode, getDrive } from "@/lib/drive/driver";
 import { pingBridge } from "@/lib/drive/bridge";
@@ -138,12 +138,11 @@ export async function importParsedAction(payload: unknown): Promise<ActionResult
 export async function refreshDriveAction(): Promise<ActionResult> {
   const me = await requireMember();
   try {
-    const idx = await refreshDriveIndex(me);
-    const media = await refreshMedia(await repo.allSkuIds());
+    const r = await scanDrive(me, await repo.allSkuIds());
     revalidatePath("/", "layout");
     return {
       ok: true,
-      message: `Scanned ${idx.shoots} shoot folders, ${idx.folders} SKU folders. Photos matched for ${media.found} SKUs; ${media.missing.length} still waiting.`,
+      message: `Scanned ${r.shoots} shoot folders, ${r.folders} SKU folders. Photos matched for ${r.found} SKUs; ${r.missing.length} still waiting.`,
     };
   } catch (e) {
     return { ok: false, message: `Drive scan failed: ${(e as Error).message}` };
@@ -151,13 +150,21 @@ export async function refreshDriveAction(): Promise<ActionResult> {
 }
 
 export async function recheckPhotosAction(sku: string): Promise<ActionResult> {
-  await requireMember();
+  const me = await requireMember();
   try {
-    const r = await refreshMedia([sku]);
-    revalidatePath(`/skus/${sku}`);
-    return r.found
-      ? { ok: true, message: "Photos updated." }
-      : { ok: false, message: "No folder for this SKU in the last Drive scan. Run \"Scan Drive\" on the home page if the photos were just added." };
+    // known folder: just re-list it. Unknown (new photos, or Drive never scanned): scan Drive, then look again.
+    let r = await refreshMedia([sku]);
+    let scanned: { folders: number; missing: string[] } | null = null;
+    if (!r.found) {
+      scanned = await scanDrive(me, await repo.allSkuIds());
+      r = { found: scanned.missing.includes(sku) ? 0 : 1, missing: [] };
+    }
+    revalidatePath("/", "layout");
+    if (r.found) return { ok: true, message: scanned ? `Scanned Drive and found the photos (${scanned.folders} SKU folders indexed).` : "Photos updated." };
+    return {
+      ok: false,
+      message: `Scanned Drive (${scanned!.folders} SKU folders) and found no folder named ${sku} inside a shoot's Done folder in Take Pictures LIC. If the photos are there, check the folder name.`,
+    };
   } catch (e) {
     return { ok: false, message: (e as Error).message };
   }
@@ -253,8 +260,15 @@ export async function saveBridgeAction(_: ActionResult | null, form: FormData): 
   await repo.setAppState("drive_bridge", { url, token, by: me, at: new Date().toISOString() });
   await repo.logEvent(me, "drive_bridge_connected", null, {});
   clearDriveCache();
-  revalidatePath("/settings");
-  return { ok: true, message: `${ping.message} Saved. Now press Scan Drive on the Batches page.` };
+  // first scan straight away, so photos show up without a separate step
+  try {
+    const r = await scanDrive(me, await repo.allSkuIds());
+    revalidatePath("/", "layout");
+    return { ok: true, message: `Connected. Scanned ${r.folders} SKU folders; photos found for ${r.found} SKUs, ${r.missing.length} still waiting.` };
+  } catch (e) {
+    revalidatePath("/settings");
+    return { ok: false, message: `Connected and saved, but the first scan failed: ${(e as Error).message}` };
+  }
 }
 
 export async function disconnectBridgeAction(): Promise<ActionResult> {

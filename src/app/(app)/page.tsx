@@ -5,6 +5,9 @@ import { refreshDriveAction } from "@/app/actions";
 import { appState, listBatches } from "@/lib/repo";
 import { driveMode } from "@/lib/drive/driver";
 
+// Drive scans run from this page (server actions) and can take a minute on a large photo folder
+export const maxDuration = 300;
+
 export default async function Home() {
   const [batches, idx, mode] = await Promise.all([listBatches(), appState("drive_index"), driveMode()]);
   return (
