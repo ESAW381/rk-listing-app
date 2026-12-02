@@ -21,7 +21,7 @@ export function bridgeDrive(url: string, token: string): DriveApi {
       throw new Error(`Drive bridge did not return JSON (HTTP ${res.status}). Check the deployment: Execute as "Me", access "Anyone".`);
     }
     if (body.error) {
-      if (body.error === "unauthorized") throw new Error("Drive bridge rejected the token: DRIVE_BRIDGE_TOKEN must match TOKEN in the script.");
+      if (body.error === "unauthorized") throw new Error("Drive bridge rejected the token: the token saved in Settings must match TOKEN in the script.");
       throw new Error(`Drive bridge: ${body.error}`);
     }
     return body;
@@ -69,7 +69,7 @@ export async function pingBridge(url: string, token: string): Promise<{ ok: bool
       };
     }
     if (body.ok) return { ok: true, message: `Connected. The bridge can read ${body.roots?.length ?? 0} folder(s).` };
-    return { ok: false, message: /token/i.test(body.error ?? "") ? "The bridge rejected the token. It must match TOKEN in the script exactly." : (body.error ?? "No answer from the bridge.") };
+    return { ok: false, message: body.error === "unauthorized" || /token/i.test(body.error ?? "") ? "The bridge rejected the token. It must match TOKEN in the script exactly." : (body.error ?? "No answer from the bridge.") };
   } catch (e) {
     return { ok: false, message: `Could not reach the bridge: ${(e as Error).message}` };
   }

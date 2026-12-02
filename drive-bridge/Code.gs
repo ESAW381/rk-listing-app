@@ -6,7 +6,7 @@
  *
  * Setup (about 3 minutes):
  *   1. Go to https://script.google.com → New project. Delete the sample code and paste this whole file.
- *   2. Check TOKEN and ROOTS below (the app's setup screen gives you a pre-filled copy).
+ *   2. Paste the token from the app's Settings page into TOKEN below. Check ROOTS (folders the bridge may read).
  *   3. Deploy → New deployment → type "Web app".
  *        Execute as: Me        Who has access: Anyone
  *      Click Deploy, approve the Google permission prompt, copy the Web app URL.

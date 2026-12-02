@@ -108,7 +108,7 @@ describe("app-side bridge driver", () => {
     vi.stubGlobal("fetch", reply("<html>Sign in</html>"));
     await expect(d.listChildren("p")).rejects.toThrow(/Execute as "Me", access "Anyone"/);
     vi.stubGlobal("fetch", reply(JSON.stringify({ error: "unauthorized" })));
-    await expect(d.listChildren("p")).rejects.toThrow(/DRIVE_BRIDGE_TOKEN must match/);
+    await expect(d.listChildren("p")).rejects.toThrow(/must match TOKEN in the script/);
   });
 });
 
@@ -118,7 +118,7 @@ describe("bridge ping messages", () => {
     const { pingBridge } = await import("@/lib/drive/bridge");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>Sign in</html>")));
     expect((await pingBridge("https://x/exec", "t")).message).toMatch(/Who has access "Anyone"/);
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "bad token" }))));
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "unauthorized" }))));
     expect((await pingBridge("https://x/exec", "t")).message).toMatch(/must match TOKEN/);
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: true, roots: ["m"] }))));
     expect(await pingBridge("https://x/exec", "t")).toEqual({ ok: true, message: "Connected. The bridge can read 1 folder(s)." });
