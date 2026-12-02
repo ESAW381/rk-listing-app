@@ -30,11 +30,14 @@ Batch doc → checked SKU records → photos from Drive → copy-ready listings 
    npm install
    npm run db:migrate
    ```
-2. **Google Drive access (read-only).**
-   - Google Cloud console → create a project → enable **Google Drive API**.
-   - IAM → Service accounts → create one → Keys → add JSON key.
-   - Put the JSON (or its base64) in `GOOGLE_SERVICE_ACCOUNT_JSON`.
-   - In Drive, share the **Take Pictures LIC** folder, and the folder holding the batch docs, with the service account's email as **Viewer**.
+2. **Google Drive access: the Drive bridge (no Google Cloud project, no JSON key).**
+   A small Google Apps Script (`drive-bridge/Code.gs`) runs under the Google account that already sees the photos and answers the app's read-only requests. Set it up from **Settings → Google Drive** in the app:
+   - Signed in as that account, open https://script.google.com → **New project**, paste the script (Settings has a **Copy script** button).
+   - Press **Generate** in Settings, paste that token into the script in place of `PASTE_TOKEN_HERE`.
+   - **Deploy → New deployment → Web app**, Execute as **Me**, Who has access **Anyone** → Authorize → paste the `/exec` URL into Settings → **Test & save**.
+   The app tests the URL + token against Google before saving them (stored in `rk.app_state`). `DRIVE_BRIDGE_URL` / `DRIVE_BRIDGE_TOKEN` env vars override the saved values if set.
+   The script only answers requests that carry the token, only reads, and only inside the folders in `ROOTS` (the master photo folder by default; add the batch-doc folder to import docs by link). After editing the script: **Deploy → Manage deployments → Edit → New version**, so the URL stays the same.
+   *Alternative:* a Google Cloud service account (`GOOGLE_SERVICE_ACCOUNT_JSON`, folders shared to it as Viewer). The bridge wins if both are set.
 3. **Environment.** Copy `.env.example` to `.env.local` and fill it in.
 4. **Run.** `npm run dev` (local) or `npm run build && npm start`. Sign in with your name + the team password.
 
@@ -55,6 +58,7 @@ Put a batch doc at `tests/fixtures/batch.docx` to run the real-doc tests (git-ig
 | `src/lib/doc/parse.ts` | Word doc → batches/SKUs (reads list levels from the XML) |
 | `src/lib/doc/normalize.ts` | prices (VWJ/PUP), dimensions, status-line history, flags |
 | `src/lib/drive/indexer.ts` | Drive folder walk + photo ordering |
+| `drive-bridge/Code.gs`, `src/lib/drive/bridge.ts`, `driver.ts` | Apps Script Drive bridge, its client, and which Drive access is used |
 | `src/lib/listing/gate.ts` | the checks that decide Ready / Review / Josh / No photos / Uploaded |
 | `src/lib/listing/builders.ts` | the five platform listing packs |
 | `src/config/business.ts` | **rules to edit without touching code**: platform limits, Etsy shipping lines, Chairish defaults, fallback tags, Iran-safe replacements |

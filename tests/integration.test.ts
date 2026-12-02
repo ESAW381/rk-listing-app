@@ -85,4 +85,27 @@ describe.skipIf(!run)("database flow", () => {
     expect(v.openFlags).toBe(0);
     expect(v.gates.etsy.status).toBe("waiting_photos");
   });
+
+  it("uses bridge settings saved in the DB, with env vars taking priority", async () => {
+    const { bridgeConfig, clearDriveCache, driveMode } = await import("@/lib/drive/driver");
+    const saved = { url: "https://script.google.com/macros/s/AAA/exec", token: "t".repeat(20) };
+    delete process.env.DRIVE_BRIDGE_URL;
+    delete process.env.DRIVE_BRIDGE_TOKEN;
+    await repo.setAppState("drive_bridge", null);
+    clearDriveCache();
+    const sa = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+    delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+    expect(await driveMode()).toBe("none");
+    await repo.setAppState("drive_bridge", saved);
+    clearDriveCache();
+    expect(await bridgeConfig()).toMatchObject({ ...saved, source: "settings" });
+    process.env.DRIVE_BRIDGE_URL = "https://script.google.com/macros/s/ENV/exec";
+    process.env.DRIVE_BRIDGE_TOKEN = "e".repeat(20);
+    expect((await bridgeConfig())?.source).toBe("env");
+    delete process.env.DRIVE_BRIDGE_URL;
+    delete process.env.DRIVE_BRIDGE_TOKEN;
+    await repo.setAppState("drive_bridge", null);
+    clearDriveCache();
+    if (sa) process.env.GOOGLE_SERVICE_ACCOUNT_JSON = sa;
+  });
 });

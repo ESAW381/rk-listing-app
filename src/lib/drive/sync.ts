@@ -1,4 +1,5 @@
-import { googleDrive, type DriveApi } from "./client";
+import type { DriveApi } from "./client";
+import { getDrive } from "./driver";
 import { crawlMaster, listSkuMedia } from "./indexer";
 import { driveFolderFor, saveDriveIndex, saveMedia, logEvent } from "../repo";
 
@@ -9,15 +10,18 @@ export function masterFolderId() {
 }
 
 /** Walk the whole master folder and rebuild the SKU -> folder index. */
-export async function refreshDriveIndex(actor: string, drive: DriveApi = googleDrive) {
-  const { hits, shoots } = await crawlMaster(drive, masterFolderId());
+export async function refreshDriveIndex(actor: string, drive?: DriveApi) {
+  drive ??= await getDrive();
+  // the bridge walks the whole tree on Google's side in one request; otherwise walk it folder by folder
+  const { hits, shoots } = drive.crawl ? await drive.crawl(masterFolderId()) : await crawlMaster(drive, masterFolderId());
   await saveDriveIndex(hits);
   await logEvent(actor, "refresh_drive_index", null, { shoots, folders: hits.length });
   return { shoots, folders: hits.length };
 }
 
 /** List photos for the given SKUs from their indexed folders. Returns which SKUs still have no folder. */
-export async function refreshMedia(skus: string[], drive: DriveApi = googleDrive) {
+export async function refreshMedia(skus: string[], drive?: DriveApi) {
+  const d = drive ?? (await getDrive());
   const missing: string[] = [];
   let found = 0;
   const queue = [...skus];
@@ -29,7 +33,7 @@ export async function refreshMedia(skus: string[], drive: DriveApi = googleDrive
         missing.push(sku);
         continue;
       }
-      const media = await listSkuMedia(drive, sku, folder.folder_id);
+      const media = await listSkuMedia(d, sku, folder.folder_id);
       await saveMedia(sku, folder.folder_id, folder.path, media);
       found++;
     }

@@ -4,6 +4,9 @@
 body { @apply bg-zinc-50 text-zinc-900 antialiased; }
 :focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
 
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
 @layer components {
   .btn-primary { @apply inline-flex items-center rounded-md bg-zinc-900 px-3.5 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-50; }
   .btn-secondary { @apply inline-flex items-center rounded-md bg-white px-3.5 py-2 text-sm font-medium text-zinc-800 ring-1 ring-inset ring-zinc-300 transition-colors duration-150 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50; }

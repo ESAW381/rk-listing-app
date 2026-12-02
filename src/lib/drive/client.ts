@@ -10,13 +10,18 @@ export type DriveFile = {
 
 export const FOLDER_MIME = "application/vnd.google-apps.folder";
 
+export type CrawlHit = { sku: string; folderId: string; shootFolder: string; shootFolderId: string; path: string };
+
 /** Minimal surface the indexer needs, so it can be tested without Google. */
 export interface DriveApi {
   listChildren(parentId: string, opts?: { foldersOnly?: boolean }): Promise<DriveFile[]>;
   download(fileId: string): Promise<Buffer>;
   /** Batch doc as .docx bytes: Google Docs are exported, uploaded .docx files are downloaded as-is. */
   fetchDocx?(fileId: string): Promise<{ name: string; data: Buffer }>;
-  thumbnailUrl?(fileId: string): Promise<string | null>;
+  /** Whole-folder walk done on the Drive side in one request (bridge). Falls back to listChildren when absent. */
+  crawl?(masterId: string): Promise<{ hits: CrawlHit[]; shoots: number }>;
+  /** Resized image (long edge = width) without downloading the full original. Null when unavailable. */
+  image?(fileId: string, width: number): Promise<{ mime: string; data: Buffer } | null>;
 }
 
 let jwt: JWT | null = null;

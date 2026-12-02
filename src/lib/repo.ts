@@ -94,6 +94,11 @@ export async function appState(key: string): Promise<Record<string, unknown> | n
   return (r?.value as Record<string, unknown>) ?? null;
 }
 
+export async function setAppState(key: string, value: Record<string, unknown> | null) {
+  if (value === null) await sql()`delete from app_state where key = ${key}`;
+  else await sql()`insert into app_state (key, value) values (${key}, ${sql().json(value as never)}) on conflict (key) do update set value = excluded.value`;
+}
+
 // ---------------- reads ----------------
 
 export type SkuView = {
@@ -176,6 +181,14 @@ export async function getSkuView(sku: string): Promise<SkuView | null> {
   const rows = await sql()`select sku, batch_id, record from skus where sku = ${sku}`;
   if (!rows.length) return null;
   return (await loadViews(rows as Row[]))[0];
+}
+
+/** Previous/next SKU in the same batch (doc order), for keyboard navigation on the SKU page. */
+export async function batchNeighbors(sku: string, batchId: number | null) {
+  if (batchId === null) return { prev: null, next: null, position: 1, total: 1 };
+  const ids = (await sql()`select sku from skus where batch_id = ${batchId} order by doc_index`).map((r) => String(r.sku));
+  const i = ids.indexOf(sku);
+  return { prev: i > 0 ? ids[i - 1] : null, next: i >= 0 && i < ids.length - 1 ? ids[i + 1] : null, position: i + 1, total: ids.length };
 }
 
 export async function allSkuIds(): Promise<string[]> {

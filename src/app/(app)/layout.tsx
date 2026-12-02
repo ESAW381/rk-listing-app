@@ -18,6 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             Price approvals
             {pending > 0 && <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900">{pending}</span>}
           </Link>
+          <Link href="/settings" className="text-zinc-600 hover:text-zinc-900">Settings</Link>
           <div className="ml-auto flex items-center gap-3 text-zinc-600">
             <span>Signed in as <strong className="font-medium text-zinc-900">{me}</strong></span>
             <form action={logout}><button className="btn-ghost-sm">Sign out</button></form>

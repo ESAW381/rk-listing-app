@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getOverrides, getSkuView, recentEvents } from "@/lib/repo";
+import { batchNeighbors, getOverrides, getSkuView, recentEvents } from "@/lib/repo";
 import { allFlags } from "@/lib/listing/gate";
 import { buildPack } from "@/lib/listing/builders";
 import { PLATFORMS, PLATFORM_INFO, type Platform } from "@/config/business";
 import { canApprovePrices } from "@/lib/auth";
 import { requireMember } from "@/lib/session";
-import { StatusPill } from "@/components/StatusPill";
+import { STATUS_META, StatusPill } from "@/components/StatusPill";
 import { ActionForm } from "@/components/ActionForm";
 import { ActionButton } from "@/components/ActionButton";
 import { CopyField } from "@/components/CopyField";
+import { CopyAll } from "@/components/CopyAll";
+import { PhotoGallery } from "@/components/PhotoGallery";
+import { SkuNav } from "@/components/SkuNav";
 import {
   approvePriceAction,
   markUploadedAction,
@@ -31,13 +34,16 @@ export default async function SkuPage({ params, searchParams }: { params: Promis
   const pack = buildPack(rec, platform, v.price, overrides);
   const g = v.gates[platform];
   const flags = allFlags(rec, state).filter((f) => f.severity !== "info");
-  const events = await recentEvents(sku);
+  const [events, nav] = await Promise.all([recentEvents(sku), batchNeighbors(sku, v.batchId)]);
   const previews = state.media ? (state.media.webp.length ? state.media.webp : state.media.photos) : [];
   const done = state.platformStatus[platform];
 
   return (
     <div className="space-y-6">
-      {v.batchId && <Link href={`/batches/${v.batchId}`} className="text-sm text-zinc-500 hover:text-zinc-900">← Batch</Link>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {v.batchId ? <Link href={`/batches/${v.batchId}`} className="text-sm text-zinc-500 hover:text-zinc-900">← Batch</Link> : <span />}
+        <SkuNav {...nav} platform={platform} platforms={[...PLATFORMS]} />
+      </div>
 
       {/* where am I */}
       <header className="flex flex-col gap-5 sm:flex-row">
@@ -120,18 +126,8 @@ export default async function SkuPage({ params, searchParams }: { params: Promis
           </div>
           <ActionButton run={recheckPhotosAction.bind(null, sku)} label="Recheck photos" pendingLabel="Checking Drive…" className="btn-secondary-sm" />
         </div>
-        {previews.length > 0 && (
-          <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-8">
-            {previews.map((ph, i) => (
-              <figure key={ph.id} className="relative">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={`/api/drive-image/${ph.id}?w=320`} alt={`Photo ${i + 1} of ${sku}`} loading="lazy" className="aspect-[3/4] w-full overflow-hidden rounded-md bg-zinc-100 object-cover text-[0px] ring-1 ring-zinc-200" />
-                <figcaption className="absolute left-1 top-1 rounded bg-white/90 px-1 text-[11px] tabular-nums text-zinc-700">{ph.order ?? i + 1}</figcaption>
-              </figure>
-            ))}
-          </div>
-        )}
-        {previews.length > 0 && <p className="mt-2 text-xs text-zinc-500">Check the first photo matches the reference photo at the top before uploading.</p>}
+        {previews.length > 0 && <PhotoGallery sku={sku} photos={previews.map((ph) => ({ id: ph.id, order: ph.order, name: ph.name }))} />}
+        {previews.length > 0 && <p className="mt-2 text-xs text-zinc-500">Click a photo to view it large (← → to browse). Check the first photo matches the reference photo before uploading.</p>}
       </section>
 
       {/* platform listing */}
@@ -147,6 +143,7 @@ export default async function SkuPage({ params, searchParams }: { params: Promis
               className={`-mb-px border-b-2 px-3 py-2 text-sm transition-colors duration-150 ${pl === platform ? "border-zinc-900 font-medium text-zinc-900" : "border-transparent text-zinc-500 hover:text-zinc-900"}`}
             >
               {PLATFORM_INFO[pl].label}
+              <span aria-hidden title={STATUS_META[v.gates[pl].status].label} className={`ml-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle ${STATUS_META[v.gates[pl].status].dot}`} />
             </Link>
           ))}
         </div>
@@ -156,11 +153,14 @@ export default async function SkuPage({ params, searchParams }: { params: Promis
               <StatusPill g={g} />
               {g.reasons.length > 0 && g.status !== "uploaded" && <span className="text-sm text-zinc-600">{g.reasons[0]}{g.reasons.length > 1 ? ` (+${g.reasons.length - 1} more)` : ""}</span>}
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+            <CopyAll platform={PLATFORM_INFO[platform].label} fields={pack.fields.map((f) => ({ label: f.label, value: f.value }))} />
             {state.media && (
               <a href={`/api/photos/${sku}/${platform}`} className="btn-secondary-sm">
                 Download photos for {PLATFORM_INFO[platform].label}{PLATFORM_INFO[platform].maxPhotos ? ` (max ${PLATFORM_INFO[platform].maxPhotos})` : ""}
               </a>
             )}
+            </div>
           </div>
 
           {pack.warnings.length > 0 && (

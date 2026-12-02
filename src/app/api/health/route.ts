@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import { driveMode } from "@/lib/drive/driver";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,7 @@ export async function GET() {
       database: !!process.env.DATABASE_URL,
       appPassword: !!process.env.APP_PASSWORD,
       appSecret: !!process.env.APP_SECRET,
-      driveKey: !!process.env.GOOGLE_SERVICE_ACCOUNT_JSON,
+      drive: await driveMode(),
       driveFolder: !!process.env.DRIVE_MASTER_FOLDER_ID,
     },
   };

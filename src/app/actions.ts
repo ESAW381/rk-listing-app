@@ -10,7 +10,9 @@ import { parseDocx, type ParsedDoc } from "@/lib/doc/parse";
 import { z } from "zod";
 import * as repo from "@/lib/repo";
 import { refreshDriveIndex, refreshMedia } from "@/lib/drive/sync";
-import { driveIdFromLink, googleDrive } from "@/lib/drive/client";
+import { driveIdFromLink } from "@/lib/drive/client";
+import { bridgeConfig, clearDriveCache, driveMode, getDrive } from "@/lib/drive/driver";
+import { pingBridge } from "@/lib/drive/bridge";
 
 export type ActionResult = { ok: boolean; message: string };
 
@@ -56,11 +58,11 @@ export async function importDocAction(_: ActionResult | null, form: FormData): P
     const id = driveIdFromLink(link);
     if (!id) return { ok: false, message: "That doesn't look like a Google Drive or Docs link." };
     try {
-      const got = await googleDrive.fetchDocx!(id);
+      const got = await (await getDrive()).fetchDocx!(id);
       bytes = got.data;
       name = got.name;
     } catch (e) {
-      return { ok: false, message: `Couldn't fetch the doc from Drive: ${(e as Error).message}. Is it shared with the app's service account?` };
+      return { ok: false, message: `Couldn't fetch the doc from Drive: ${(e as Error).message}. Is the doc inside a folder the Drive bridge is allowed to read?` };
     }
   } else if (file instanceof File && file.size > 0) {
     if (!/\.docx$/i.test(file.name)) return { ok: false, message: "Only .docx files are supported. In Google Docs: File → Download → Microsoft Word." };
@@ -220,4 +222,46 @@ export async function saveFieldAction(sku: string, platform: Platform, key: stri
   await repo.saveOverride(sku, platform, key, value, me);
   revalidatePath(`/skus/${sku}`);
   return { ok: true, message: value === null ? "Reset to generated text." : "Saved." };
+}
+
+export async function testDriveAction(): Promise<ActionResult> {
+  await requireMember();
+  const bridge = await bridgeConfig();
+  if (bridge) return pingBridge(bridge.url, bridge.token);
+  if ((await driveMode()) === "none") return { ok: false, message: "Drive is not connected yet. Paste the bridge URL and token above." };
+  try {
+    const kids = await (await getDrive()).listChildren(process.env.DRIVE_MASTER_FOLDER_ID ?? "", { foldersOnly: true });
+    return { ok: true, message: `Connected with the service account: ${kids.length} folders in the master folder.` };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
+}
+
+// ---------- Drive bridge settings ----------
+
+const BRIDGE_URL_RE = /^https:\/\/script\.google\.com\/(a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/;
+
+/** Test the pasted bridge URL + token, and save them only if Google answers correctly. */
+export async function saveBridgeAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+  const me = await requireMember();
+  const url = String(form.get("url") ?? "").trim().replace(/\?.*$/, "");
+  const token = String(form.get("token") ?? "").trim();
+  if (!BRIDGE_URL_RE.test(url)) return { ok: false, message: "That isn't a bridge URL. It looks like https://script.google.com/macros/s/…/exec (use the one ending in /exec, not /dev)." };
+  if (token.length < 16) return { ok: false, message: "The token should be at least 16 characters, the same as TOKEN in the script." };
+  const ping = await pingBridge(url, token);
+  if (!ping.ok) return ping;
+  await repo.setAppState("drive_bridge", { url, token, by: me, at: new Date().toISOString() });
+  await repo.logEvent(me, "drive_bridge_connected", null, {});
+  clearDriveCache();
+  revalidatePath("/settings");
+  return { ok: true, message: `${ping.message} Saved. Now press Scan Drive on the Batches page.` };
+}
+
+export async function disconnectBridgeAction(): Promise<ActionResult> {
+  const me = await requireMember();
+  await repo.setAppState("drive_bridge", null);
+  await repo.logEvent(me, "drive_bridge_disconnected", null, {});
+  clearDriveCache();
+  revalidatePath("/settings");
+  return { ok: true, message: "Disconnected." };
 }

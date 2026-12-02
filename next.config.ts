@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "100mb" },
   },
   serverExternalPackages: ["sharp"],
+  // ship the Apps Script source with the serverless function that serves it
+  outputFileTracingIncludes: { "/api/bridge-script": ["./drive-bridge/Code.gs"] },
 };
 
 export default nextConfig;

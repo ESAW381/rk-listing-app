@@ -3,9 +3,10 @@ import { ImportForm } from "@/components/ImportForm";
 import { ActionButton } from "@/components/ActionButton";
 import { refreshDriveAction } from "@/app/actions";
 import { appState, listBatches } from "@/lib/repo";
+import { driveMode } from "@/lib/drive/driver";
 
 export default async function Home() {
-  const [batches, idx] = await Promise.all([listBatches(), appState("drive_index")]);
+  const [batches, idx, mode] = await Promise.all([listBatches(), appState("drive_index"), driveMode()]);
   return (
     <div className="space-y-8">
       <section className="grid gap-4 md:grid-cols-2">
@@ -23,7 +24,14 @@ export default async function Home() {
             {idx ? <>Last scan {new Date(String(idx.at)).toLocaleString()}: {String(idx.folders)} SKU folders.</> : "Not scanned yet."}
           </p>
           <div className="mt-4">
-            <ActionButton run={refreshDriveAction} label="Scan Drive" pendingLabel="Scanning Drive… (about a minute)" />
+            {mode === "none" ? (
+              <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                Drive isn&apos;t connected yet, so photos can&apos;t be found.{" "}
+                <Link href="/settings" className="font-medium underline">Connect Drive in Settings</Link> (about 3 minutes, no JSON key).
+              </div>
+            ) : (
+              <ActionButton run={refreshDriveAction} label="Scan Drive" pendingLabel="Scanning Drive… (about a minute)" />
+            )}
           </div>
         </div>
       </section>
