@@ -60,3 +60,9 @@ export function checkPassword(pw: string) {
   const b = Buffer.from(expected);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+
+/** Who may add or change marketplace API keys. ADMINS env (comma-separated names); everyone on the team if unset. */
+export function canManageConnections(member: string) {
+  const admins = (process.env.ADMINS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return admins.length === 0 || admins.includes(member.toLowerCase());
+}

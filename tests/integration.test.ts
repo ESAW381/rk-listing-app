@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { parseDocx } from "@/lib/doc/parse";
@@ -29,7 +29,7 @@ describe.skipIf(!run)("database flow", () => {
   beforeAll(async () => {
     process.env.DRIVE_MASTER_FOLDER_ID = "master";
     const db = sql();
-    await db`truncate batches, skus, drive_index, sku_media, price_approvals, flag_resolutions, platform_status, overrides, events, app_state restart identity cascade`;
+    await db`truncate batches, skus, drive_index, sku_media, price_approvals, flag_resolutions, platform_status, overrides, events, app_state, connections restart identity cascade`;
   });
 
   it("imports the doc, keeping doc order and status-line history", async () => {
@@ -107,5 +107,123 @@ describe.skipIf(!run)("database flow", () => {
     await repo.setAppState("drive_bridge", null);
     clearDriveCache();
     if (sa) process.env.GOOGLE_SERVICE_ACCOUNT_JSON = sa;
+  });
+
+  describe("marketplace uploads", () => {
+    const SKU = "36071"; // Afghanistan 1950s, $2,700, no VWJ
+    let jpgB64 = "";
+    let etsyCalls: string[] = [];
+    let etsyFailOnImage = false;
+    const amazonBodies: { url: string; body: string }[] = [];
+
+    beforeAll(async () => {
+      const sharp = (await import("sharp")).default;
+      jpgB64 = (await sharp({ create: { width: 40, height: 50, channels: 3, background: "#a33" } }).jpeg().toBuffer()).toString("base64");
+      process.env.DRIVE_BRIDGE_URL = "https://bridge.test/exec";
+      process.env.DRIVE_BRIDGE_TOKEN = "b".repeat(20);
+      const { clearDriveCache } = await import("@/lib/drive/driver");
+      clearDriveCache();
+      const photo = (i: number) => ({ id: `p${i}`, name: `${SKU}_5x8_${i}.JPG`, order: i, size: 100, mimeType: "image/jpeg", dims: null });
+      await repo.saveMedia(SKU, "kf", "2026-10-07 (13) LIC/Done/36071", { photos: [1, 2, 3].map(photo), webp: [], other: [] } as never);
+      vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+        const url = String(input);
+        const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
+        if (url.startsWith("https://bridge.test/exec")) return json({ mime: "image/jpeg", b64: jpgB64 });
+        if (url.startsWith("https://api.etsy.com/")) {
+          etsyCalls.push(`${init?.method} ${url.replace("https://api.etsy.com/v3/application", "")}`);
+          if (url.includes("/images")) return etsyFailOnImage ? json({ error: "Image too small" }, 400) : json({ listing_image_id: 1 });
+          if (url.endsWith("/listings?legacy=false")) return json({ listing_id: 4242, state: "draft" }, 201);
+          return json({});
+        }
+        if (url.startsWith("https://api.amazon.com/auth")) return json({ access_token: "atz", expires_in: 3600 });
+        if (url.includes("/definitions/2020-09-01/productTypes/RUG")) return json({ schema: { link: { resource: "https://schema.test/rug.json" } } });
+        if (url === "https://schema.test/rug.json")
+          return json({ required: ["item_name", "brand"], properties: { item_name: {}, brand: {}, bullet_point: {}, purchasable_offer: {}, main_product_image_locator: {}, supplier_declared_has_product_identifier_exemption: {} } });
+        if (url.includes("/listings/2021-08-01/items/")) {
+          amazonBodies.push({ url, body: String(init?.body) });
+          const preview = url.includes("VALIDATION_PREVIEW");
+          return json({ sku: SKU, status: preview ? "VALID" : "ACCEPTED", submissionId: preview ? "p1" : "sub-1", issues: [] });
+        }
+        throw new Error(`unexpected fetch ${url}`);
+      }));
+    });
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      delete process.env.DRIVE_BRIDGE_URL;
+      delete process.env.DRIVE_BRIDGE_TOKEN;
+    });
+
+    it("refuses until Etsy is connected and set up, then creates exactly one draft", async () => {
+      const { runUpload } = await import("@/lib/upload");
+      const { saveConnection } = await import("@/lib/connections");
+      expect((await repo.getSkuView(SKU))!.gates.etsy.status).toBe("ready");
+      expect((await runUpload(SKU, "etsy", "upload", "Sajid", "https://app.test")).message).toMatch(/isn't connected/);
+
+      await saveConnection("etsy", "Josh", {
+        secret: { keystring: "KS", sharedSecret: "SS", accessToken: "1.a", refreshToken: "r", expiresAt: Date.now() + 3600_000 },
+        meta: { shopId: 77, shippingProfileId: 2, readinessStateId: 3, taxonomyId: 1 },
+      });
+      const check = await runUpload(SKU, "etsy", "check", "Sajid", "https://app.test");
+      expect(check).toMatchObject({ ok: true });
+      expect(etsyCalls).toHaveLength(0); // check never touches Etsy
+
+      // a failure part-way releases the lock and says what was left behind
+      etsyFailOnImage = true;
+      const bad = await runUpload(SKU, "etsy", "upload", "Sajid", "https://app.test");
+      expect(bad.ok).toBe(false);
+      expect(bad.message).toMatch(/Image too small.*listing 4242/);
+      expect((await repo.getSkuView(SKU))!.gates.etsy.status).toBe("ready");
+
+      etsyFailOnImage = false;
+      etsyCalls = [];
+      const ok = await runUpload(SKU, "etsy", "upload", "Sajid", "https://app.test");
+      expect(ok).toMatchObject({ ok: true, url: "https://www.etsy.com/your/shops/me/listing-editor/edit/4242" });
+      expect(etsyCalls).toEqual([
+        "POST /shops/77/listings?legacy=false",
+        "POST /shops/77/listings/4242/images",
+        "POST /shops/77/listings/4242/images",
+        "POST /shops/77/listings/4242/images",
+        "PUT /listings/4242/inventory?legacy=false",
+      ]);
+      const v = (await repo.getSkuView(SKU))!;
+      expect(v.gates.etsy).toMatchObject({ status: "uploaded", reasons: ["Draft created by Sajid"] });
+      expect(v.state.platformStatus.etsy).toMatchObject({ externalId: "4242", externalState: "draft", source: "api" });
+      // second press does nothing
+      expect((await runUpload(SKU, "etsy", "upload", "Josh", "https://app.test")).ok).toBe(false);
+    });
+
+    it("upload lock lets only one of two simultaneous presses through", async () => {
+      expect(await repo.claimUpload("36074", "etsy", "A")).toBe(true);
+      expect(await repo.claimUpload("36074", "etsy", "B")).toBe(false);
+      await repo.releaseUpload("36074", "etsy");
+      expect(await repo.claimUpload("36074", "etsy", "B")).toBe(true);
+      await repo.releaseUpload("36074", "etsy");
+    });
+
+    it("Amazon: preview first, then submit only that exact payload", async () => {
+      const { runUpload } = await import("@/lib/upload");
+      const { saveConnection } = await import("@/lib/connections");
+      await saveConnection("amazon", "Josh", { secret: { clientId: "c", clientSecret: "s", refreshToken: "rt" }, meta: { sellerId: "A1SELLER", productType: "RUG", gtinExempt: true, brand: "Rug & Kilim" } });
+      expect((await runUpload(SKU, "amazon", "upload", "Sajid", "https://app.test")).message).toMatch(/Check with Amazon/);
+      const pre = await runUpload(SKU, "amazon", "check", "Sajid", "https://app.test");
+      expect(pre).toMatchObject({ ok: true, canSubmit: true });
+      expect(amazonBodies[0].url).toContain("mode=VALIDATION_PREVIEW");
+      const sent = JSON.parse(amazonBodies[0].body);
+      expect(Object.keys(sent.attributes).sort()).toEqual(["brand", "bullet_point", "item_name", "main_product_image_locator", "purchasable_offer", "supplier_declared_has_product_identifier_exemption"]);
+      expect(sent.attributes.main_product_image_locator[0].media_location).toMatch(/^https:\/\/app\.test\/api\/public\/img\/p1\?e=\d+&s=/);
+      const sub = await runUpload(SKU, "amazon", "upload", "Sajid", "https://app.test");
+      expect(sub).toMatchObject({ ok: true });
+      expect(amazonBodies[1].url).not.toContain("VALIDATION_PREVIEW");
+      expect((await repo.getSkuView(SKU))!.state.platformStatus.amazon).toMatchObject({ externalId: "sub-1", externalState: "submitted" });
+    });
+
+    it("connection secrets are encrypted at rest", async () => {
+      const [row] = await sql()`select secret from connections where platform = 'amazon'`;
+      expect(Buffer.from(row.secret as Buffer).includes(Buffer.from("rt"))).toBe(false);
+      const { connectionSummary } = await import("@/lib/connections");
+      const s = await connectionSummary("amazon");
+      expect(JSON.stringify(s)).not.toContain('"s"');
+      expect(s.hasToken).toBe(true);
+    });
   });
 });

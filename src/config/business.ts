@@ -10,7 +10,7 @@ export const PLATFORM_INFO: Record<
   Platform,
   {
     label: string;
-    /** pack = team copies the prepared listing into the platform; api = app uploads (later phase) */
+    /** pack = team pastes the prepared listing; api = the app uploads through the marketplace API */
     mode: "pack" | "api";
     supportsPriceOnRequest: boolean;
     maxPhotos: number | null;
@@ -18,8 +18,8 @@ export const PLATFORM_INFO: Record<
 > = {
   "1stdibs": { label: "1stDibs", mode: "pack", supportsPriceOnRequest: true, maxPhotos: null },
   chairish: { label: "Chairish", mode: "pack", supportsPriceOnRequest: false, maxPhotos: 14 },
-  etsy: { label: "Etsy", mode: "pack", supportsPriceOnRequest: false, maxPhotos: 20 },
-  amazon: { label: "Amazon", mode: "pack", supportsPriceOnRequest: false, maxPhotos: null },
+  etsy: { label: "Etsy", mode: "api", supportsPriceOnRequest: false, maxPhotos: 20 },
+  amazon: { label: "Amazon", mode: "api", supportsPriceOnRequest: false, maxPhotos: 9 },
   wayfair: { label: "Wayfair", mode: "pack", supportsPriceOnRequest: false, maxPhotos: null },
 };
 

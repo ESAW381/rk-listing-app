@@ -106,3 +106,17 @@ create table if not exists app_state (
 
 -- upgrades for databases created by earlier versions
 alter table skus add column if not exists doc_index int not null default 0;
+
+-- Marketplace API connections. `secret` is AES-256-GCM encrypted JSON (key derived from APP_SECRET);
+-- `meta` holds non-secret settings (shop id, chosen shipping profile, ...).
+create table if not exists connections (
+  platform    text primary key,
+  secret      bytea,
+  meta        jsonb not null default '{}',
+  updated_by  text not null,
+  updated_at  timestamptz not null default now()
+);
+
+-- What the marketplace said when we uploaded through its API.
+alter table platform_status add column if not exists external_id text;
+alter table platform_status add column if not exists external_state text;

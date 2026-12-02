@@ -3,15 +3,27 @@ import { appState } from "@/lib/repo";
 import { ActionButton } from "@/components/ActionButton";
 import { BridgeForm, CopyScriptButton } from "@/components/BridgeForm";
 import { disconnectBridgeAction, testDriveAction } from "@/app/actions";
+import { headers } from "next/headers";
+import { connectionSummary } from "@/lib/connections";
+import { Connections } from "@/components/Connections";
+import { requireMember } from "@/lib/session";
+import { canManageConnections } from "@/lib/auth";
 
 const code = "rounded bg-zinc-100 px-1 font-mono text-[12px]";
 
-export default async function Settings() {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ etsy?: string }> }) {
+  const me = await requireMember();
+  const flash = (await searchParams).etsy ?? null;
+  const h = await headers();
+  const origin = process.env.APP_URL ?? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}`;
+  const [etsy, amazon, wayfair, firstdibs, chairish] = await Promise.all(
+    (["etsy", "amazon", "wayfair", "1stdibs", "chairish"] as const).map((p) => connectionSummary(p)),
+  );
   const [mode, bridge, idx, saved] = await Promise.all([driveMode(), bridgeConfig(), appState("drive_index"), appState("drive_bridge")]);
   const label = { bridge: "Drive bridge (Apps Script)", "service-account": "Service account", none: "Not connected" }[mode];
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-8">
       <h1 className="text-xl font-semibold">Settings</h1>
 
       <section className="card p-5">
@@ -58,6 +70,19 @@ export default async function Settings() {
           The bridge runs in your own Google account. It only reads, only inside the folders listed in the script, and refuses any request without the token.
           To import batch docs by Drive link too, add the batch-doc folder&apos;s ID to <code className={code}>ROOTS</code> in the script, then Deploy → Manage deployments → Edit → New version (the URL stays the same).
         </p>
+      </section>
+      <section>
+        <h2 className="font-semibold">Marketplace connections</h2>
+        <p className="mt-1 text-sm text-zinc-600">
+          API keys are stored encrypted in the app&apos;s database and are never shown again after saving. Don&apos;t put them in Drive, docs, chat or GitHub.
+        </p>
+        {canManageConnections(me) ? (
+          <div className="mt-3">
+            <Connections etsy={etsy} amazon={amazon} wayfair={wayfair} firstdibs={firstdibs} chairish={chairish} redirectUri={`${origin}/api/connect/etsy/callback`} flash={flash} />
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-zinc-600">Only admins can change marketplace connections.</p>
+        )}
       </section>
     </div>
   );

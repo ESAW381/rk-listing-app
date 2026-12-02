@@ -45,6 +45,19 @@ Batch doc → checked SKU records → photos from Drive → copy-ready listings 
 - **Vercel:** works, but uploads are capped at ~4.5 MB there, so use the **Drive link** import (batch docs are ~30 MB because of the embedded photos). Photo zips download 10+ masters of 16–22 MB each; that needs Vercel Pro (`maxDuration = 300` is set). On Hobby, use a Node host.
 - **Any Node host (Railway, Render, a VPS):** both import methods work (upload limit is set to 100 MB in `next.config.ts`).
 
+## Uploading to marketplaces
+
+| Platform | How the Upload button works | What's needed |
+|---|---|---|
+| Etsy | Creates the listing through Etsy Open API v3: draft → photos (up to 20) → SKU/inventory. Drafts by default; optional "publish live". | Etsy app keystring + shared secret, then **Connect Etsy shop** (OAuth). Pick category, shipping profile and processing profile in Settings. Only vintage (20+ years) rugs: Etsy doesn't allow new items made by someone else. |
+| Amazon | SP-API Listings Items: **Check with Amazon** (VALIDATION_PREVIEW, nothing saved) → **Submit** the exact same payload. Required attributes are read live from the product type schema (default `RUG`). Photos are sent as signed, expiring links. | Private SP-API app: LWA client ID/secret + refresh token, seller ID, and an approved GTIN exemption for the brand (or UPC/EANs). |
+| Wayfair | Connection + test only. Product creation needs Wayfair's Product Addition API, which Wayfair enables per supplier. | Client ID/secret from Partner Home → Developer, supplier ID. |
+| 1stDibs, Chairish | No public listing API. **Open & copy listing** copies the pack, downloads the photos and opens the platform's new-listing page; the VA pastes and presses Mark as uploaded. | Optional: the "new listing" page address in Settings. |
+
+**Where the API keys go:** Settings → Marketplace connections in the app. They're encrypted (AES-256-GCM, key derived from `APP_SECRET`) in `rk.connections` and never shown again after saving. Env vars (`ETSY_KEYSTRING`, `ETSY_SHARED_SECRET`, `AMAZON_LWA_CLIENT_ID`, `AMAZON_LWA_CLIENT_SECRET`, `AMAZON_REFRESH_TOKEN`, `WAYFAIR_CLIENT_ID`, `WAYFAIR_CLIENT_SECRET`) override the saved keys if set. Never put keys in the code, GitHub, Drive or chat. Changing `APP_SECRET` means re-entering the keys. Set `ADMINS` to limit who can change connections (default: whole team).
+
+Safety: every upload goes through the same gate as the rest of the app (price confirmed, no open issues, photos), asks for confirmation, and takes a per-SKU lock so a double click or two VAs can't create two listings.
+
 ## Tests
 ```
 npm test                                   # parser, Drive indexer, checks, builders
@@ -58,6 +71,9 @@ Put a batch doc at `tests/fixtures/batch.docx` to run the real-doc tests (git-ig
 | `src/lib/doc/parse.ts` | Word doc → batches/SKUs (reads list levels from the XML) |
 | `src/lib/doc/normalize.ts` | prices (VWJ/PUP), dimensions, status-line history, flags |
 | `src/lib/drive/indexer.ts` | Drive folder walk + photo ordering |
+| `src/lib/platforms/*` | Etsy / Amazon / Wayfair clients, field mapping, required-field checklists |
+| `src/lib/upload.ts`, `src/app/api/upload/…` | The Upload button: gate, lock, upload, record |
+| `src/lib/connections.ts`, `src/lib/secrets.ts` | Encrypted marketplace keys |
 | `drive-bridge/Code.gs`, `src/lib/drive/bridge.ts`, `driver.ts` | Apps Script Drive bridge, its client, and which Drive access is used |
 | `src/lib/listing/gate.ts` | the checks that decide Ready / Review / Josh / No photos / Uploaded |
 | `src/lib/listing/builders.ts` | the five platform listing packs |

@@ -125,7 +125,18 @@ function toView(row: Row, media: Row | undefined, approval: Row | undefined, res
     platformStatus: Object.fromEntries(
       statuses
         .filter((s) => (PLATFORMS as readonly string[]).includes(String(s.platform)))
-        .map((s) => [s.platform, { status: "uploaded" as const, by: String(s.uploaded_by), at: s.uploaded_at ? String(s.uploaded_at) : null }]),
+        .map((s) => [
+          s.platform,
+          {
+            status: s.status === "uploading" ? ("uploading" as const) : ("uploaded" as const),
+            by: String(s.uploaded_by),
+            at: s.uploaded_at ? new Date(String(s.uploaded_at)).toISOString() : null,
+            url: (s.external_url as string | null) ?? null,
+            externalId: (s.external_id as string | null) ?? null,
+            externalState: (s.external_state as string | null) ?? null,
+            source: String(s.source),
+          },
+        ]),
     ),
   };
   const gates = Object.fromEntries(PLATFORMS.map((p) => [p, gate(rec, state, p)])) as Record<Platform, GateResult>;
@@ -246,6 +257,38 @@ export async function markUploaded(sku: string, platform: Platform, by: string, 
     on conflict (sku, platform) do update set uploaded_by = excluded.uploaded_by, uploaded_at = now(),
       external_url = excluded.external_url, source = 'app', status = 'uploaded'`;
   await logEvent(by, "mark_uploaded", sku, { platform, url });
+}
+
+/**
+ * Takes the per-SKU, per-platform upload lock so two people (or a double click) can't create two listings.
+ * Returns false if it's already uploaded or someone else is uploading right now.
+ */
+export async function claimUpload(sku: string, platform: Platform, by: string): Promise<boolean> {
+  const rows = await sql()`
+    insert into platform_status (sku, platform, status, uploaded_by, uploaded_at, source)
+    values (${sku}, ${platform}, 'uploading', ${by}, now(), 'api')
+    on conflict (sku, platform) do update set status = 'uploading', uploaded_by = excluded.uploaded_by, uploaded_at = now()
+      where platform_status.status = 'uploading' and platform_status.uploaded_at < now() - interval '10 minutes'
+    returning sku`;
+  return rows.length > 0;
+}
+
+export async function releaseUpload(sku: string, platform: Platform) {
+  await sql()`delete from platform_status where sku = ${sku} and platform = ${platform} and status = 'uploading'`;
+}
+
+export async function recordApiUpload(
+  sku: string,
+  platform: Platform,
+  by: string,
+  r: { id: string; url: string | null; state: "draft" | "active" | "submitted" },
+) {
+  await sql()`
+    insert into platform_status (sku, platform, status, uploaded_by, uploaded_at, external_url, external_id, external_state, source)
+    values (${sku}, ${platform}, 'uploaded', ${by}, now(), ${r.url}, ${r.id}, ${r.state}, 'api')
+    on conflict (sku, platform) do update set status = 'uploaded', uploaded_by = excluded.uploaded_by, uploaded_at = now(),
+      external_url = excluded.external_url, external_id = excluded.external_id, external_state = excluded.external_state, source = 'api'`;
+  await logEvent(by, "api_upload", sku, { platform, ...r });
 }
 
 export async function undoUploaded(sku: string, platform: Platform, by: string) {

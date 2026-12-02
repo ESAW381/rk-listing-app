@@ -5,6 +5,7 @@ body { @apply bg-zinc-50 text-zinc-900 antialiased; }
 :focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes indeterminate { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 @layer components {

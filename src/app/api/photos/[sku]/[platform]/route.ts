@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import JSZip from "jszip";
-import sharp from "sharp";
 import { currentMember } from "@/lib/session";
 import { getSkuView, logEvent } from "@/lib/repo";
 import { getDrive } from "@/lib/drive/driver";
-import { PLATFORMS, PLATFORM_INFO, type Platform } from "@/config/business";
+import { PLATFORMS, type Platform } from "@/config/business";
+import { photoJpeg, platformPhotos } from "@/lib/photos";
 
 export const maxDuration = 300;
 
@@ -22,18 +22,12 @@ export async function GET(_: Request, { params }: { params: Promise<{ sku: strin
   const media = view?.state.media;
   if (!media) return new NextResponse("No photos for this SKU yet", { status: 404 });
 
-  const source = media.photos.length ? media.photos : media.webp;
-  const max = PLATFORM_INFO[platform as Platform].maxPhotos ?? source.length;
   const zip = new JSZip();
   const drive = await getDrive();
   let n = 0;
-  for (const f of source.slice(0, max)) {
-    // a 3000px copy straight from Drive when available, so the 16–22 MB originals never cross the wire
-    const resized = drive.image ? await drive.image(f.id, 3000) : null;
-    const buf = resized?.data ?? (await drive.download(f.id));
-    const jpg = await sharp(buf).rotate().resize({ width: 3000, height: 3000, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer();
+  for (const f of platformPhotos(media, platform as Platform)) {
     n++;
-    zip.file(`${sku}_${String(n).padStart(2, "0")}.jpg`, jpg);
+    zip.file(`${sku}_${String(n).padStart(2, "0")}.jpg`, await photoJpeg(drive, f.id));
   }
   const out = await zip.generateAsync({ type: "uint8array", compression: "STORE" });
   await logEvent(me, "download_photos", sku, { platform, count: n });

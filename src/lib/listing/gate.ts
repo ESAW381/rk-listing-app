@@ -6,8 +6,21 @@ export type SkuState = {
   media: SkuMedia | null; // null = no Drive folder found yet
   priceApproval: { usd: number; by: string; at: string } | null;
   resolvedFlags: Record<string, { by: string; note: string }>; // flag code -> who cleared it
-  platformStatus: Partial<Record<Platform, { status: "uploaded"; by: string; at: string | null }>>;
+  platformStatus: Partial<Record<Platform, PlatformDone>>;
 };
+
+/** "uploading" is a short-lived lock while the app talks to a marketplace API. */
+export type PlatformDone = {
+  status: "uploaded" | "uploading";
+  by: string;
+  at: string | null;
+  url?: string | null;
+  externalId?: string | null;
+  externalState?: string | null; // draft | active | submitted
+  source?: string;
+};
+
+export const UPLOAD_LOCK_MS = 10 * 60 * 1000;
 
 export type GateResult = {
   status: "uploaded" | "ready" | "blocked" | "waiting_photos" | "price_pending";
@@ -49,7 +62,13 @@ export function allFlags(rec: SkuRecord, state: SkuState): Flag[] {
 /** Can this SKU go to this platform? Order of checks = order the team fixes things. */
 export function gate(rec: SkuRecord, state: SkuState, platform: Platform): GateResult {
   const done = state.platformStatus[platform];
-  if (done?.status === "uploaded") return { status: "uploaded", reasons: [`Uploaded by ${done.by}`] };
+  if (done?.status === "uploaded") {
+    const what = done.externalState === "draft" ? "Draft created" : done.externalState === "submitted" ? "Submitted" : "Uploaded";
+    return { status: "uploaded", reasons: [`${what} by ${done.by}`] };
+  }
+  if (done?.status === "uploading" && done.at && Date.now() - new Date(done.at).getTime() < UPLOAD_LOCK_MS) {
+    return { status: "uploaded", reasons: [`${done.by} is uploading this right now`] };
+  }
 
   const reasons: string[] = [];
   for (const f of allFlags(rec, state)) {

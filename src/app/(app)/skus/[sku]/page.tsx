@@ -13,6 +13,10 @@ import { CopyField } from "@/components/CopyField";
 import { CopyAll } from "@/components/CopyAll";
 import { PhotoGallery } from "@/components/PhotoGallery";
 import { SkuNav } from "@/components/SkuNav";
+import { UploadPanel } from "@/components/UploadPanel";
+import { requirements } from "@/lib/platforms/requirements";
+import { getConnection } from "@/lib/connections";
+import { platformPhotos } from "@/lib/photos";
 import {
   approvePriceAction,
   markUploadedAction,
@@ -37,6 +41,15 @@ export default async function SkuPage({ params, searchParams }: { params: Promis
   const [events, nav] = await Promise.all([recentEvents(sku), batchNeighbors(sku, v.batchId)]);
   const previews = state.media ? (state.media.webp.length ? state.media.webp : state.media.photos) : [];
   const done = state.platformStatus[platform];
+  const conn = await getConnection(platform);
+  const photoCount = platformPhotos(state.media, platform).length;
+  const connected =
+    platform === "etsy" ? Boolean((conn.secret as { refreshToken?: string } | null)?.refreshToken && (conn.meta as { shopId?: number }).shopId)
+    : platform === "amazon" ? Boolean((conn.secret as { refreshToken?: string } | null)?.refreshToken)
+    : platform === "wayfair" ? Boolean((conn.secret as { clientId?: string } | null)?.clientId)
+    : true;
+  const reqs = requirements(platform, rec, pack, v.price, state.media ? (state.media.photos.length || state.media.webp.length) : 0, conn.meta as Record<string, unknown>);
+  const copyText = pack.fields.filter((f) => f.value.trim()).map((f) => (f.value.includes("\n") ? `${f.label}:\n${f.value}` : `${f.label}: ${f.value}`)).join("\n\n");
 
   return (
     <div className="space-y-6">
@@ -163,6 +176,26 @@ export default async function SkuPage({ params, searchParams }: { params: Promis
             </div>
           </div>
 
+          {!done && (
+            <div className="mt-4">
+              <UploadPanel
+                sku={sku}
+                platform={platform}
+                label={PLATFORM_INFO[platform].label}
+                kind={platform === "etsy" || platform === "amazon" || platform === "wayfair" ? platform : "manual"}
+                connected={connected}
+                ready={g.status === "ready"}
+                notReadyReason={g.reasons[0]}
+                requirements={reqs}
+                price={rec.priceOnRequest ? "Price on request" : v.price ? `$${v.price.toLocaleString()}` : "no price"}
+                photoCount={photoCount}
+                publishLive={(conn.meta as { publish?: string }).publish === "active"}
+                newListingUrl={(conn.meta as { newListingUrl?: string }).newListingUrl}
+                copyText={copyText}
+              />
+            </div>
+          )}
+
           {pack.warnings.length > 0 && (
             <ul className="mt-4 space-y-1 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
               {pack.warnings.map((w) => <li key={w}>• {w}</li>)}
@@ -179,11 +212,16 @@ export default async function SkuPage({ params, searchParams }: { params: Promis
             {done ? (
               <form action={undoUploadedAction} className="flex flex-wrap items-center gap-3 text-sm">
                 <input type="hidden" name="sku" value={sku} /><input type="hidden" name="platform" value={platform} />
-                <span className="text-indigo-800">Uploaded to {PLATFORM_INFO[platform].label} by {done.by}{done.at ? ` on ${new Date(done.at).toLocaleDateString()}` : " (from the doc)"}.</span>
-                <button className="btn-ghost-sm">Undo</button>
+                <span className="text-indigo-800">
+                  {done.externalState === "draft" ? "Draft created on" : done.externalState === "submitted" ? "Submitted to" : "Uploaded to"} {PLATFORM_INFO[platform].label} by {done.by}
+                  {done.at ? ` on ${new Date(done.at).toLocaleDateString()}` : " (from the doc)"}
+                  {done.source === "api" ? " through the API" : ""}.
+                </span>
+                {done.url && <a href={done.url} target="_blank" rel="noreferrer" className="btn-secondary-sm">Open in {PLATFORM_INFO[platform].label}</a>}
+                <button className="btn-ghost-sm" title={done.source === "api" ? "Only clears the record here; the listing stays on the marketplace" : undefined}>Undo{done.source === "api" ? " (record only)" : ""}</button>
               </form>
             ) : g.status === "ready" ? (
-              <ActionForm action={markUploadedAction} submitLabel={`Mark as uploaded to ${PLATFORM_INFO[platform].label}`} className="flex flex-wrap items-end gap-3">
+              <ActionForm action={markUploadedAction} submitLabel={`Mark as uploaded to ${PLATFORM_INFO[platform].label} (done by hand)`} className="flex flex-wrap items-end gap-3">
                 <input type="hidden" name="sku" value={sku} /><input type="hidden" name="platform" value={platform} />
                 <label className="text-xs text-zinc-600">Listing URL (optional)
                   <input name="url" type="url" className="input mt-1 block w-80" placeholder="https://" />
