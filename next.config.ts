@@ -7,7 +7,7 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: ["sharp"],
   // ship the Apps Script source with the serverless function that serves it
-  outputFileTracingIncludes: { "/api/bridge-script": ["./drive-bridge/Code.gs"] },
+  outputFileTracingIncludes: { "/api/bridge-script": ["./drive-bridge/Code.gs"], "/api/ext/download": ["./extension/**/*"] },
 };
 
 export default nextConfig;

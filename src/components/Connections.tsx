@@ -9,6 +9,8 @@ import {
   saveEtsySettingsAction,
   saveManualAction,
   saveWayfairAction,
+  createExtTokenAction,
+  revokeExtTokensAction,
   type ConnResult,
   type EtsyOptions,
 } from "@/app/connection-actions";
@@ -272,24 +274,73 @@ function WayfairCard({ s }: { s: ConnSummary }) {
 
 // ---------------- 1stDibs / Chairish ----------------
 
-function ManualCard({ platform, label, s, note }: { platform: "1stdibs" | "chairish"; label: string; s: ConnSummary; note: string }) {
+export type FormMapInfo = { at: string; by: string; fields: number; url: string } | null;
+
+function ManualCard({ platform, label, s, note, learned }: { platform: "1stdibs" | "chairish"; label: string; s: ConnSummary; note: string; learned: FormMapInfo }) {
+  const ready = Boolean(s.meta.newListingUrl);
   return (
-    <Card title={label} status={<Status ok={s.meta.newListingUrl ? true : "partial"} label="No API · listing pack" />}>
+    <Card title={label} status={<Status ok={ready ? true : "partial"} label={ready ? (s.meta.autoSubmit ? "Extension · auto-publish" : "Extension · review before publish") : "Set the new-listing page"} />}>
       <p className="text-sm text-zinc-600">{note}</p>
       <ConnForm action={(f) => saveManualAction(platform, f)} submit="Save">
         <Field
           name="newListingUrl"
           label={`${label} "new listing" page`}
           defaultValue={String(s.meta.newListingUrl ?? "")}
-          placeholder={`https://… (open a new listing in ${label} and copy the address)`}
-          hint="The Upload button copies the listing, downloads the photos and opens this page."
+          placeholder={`https://… (start a new listing in ${label} and copy the address)`}
+          hint="The extension opens this page for every upload."
         />
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="autoSubmit" defaultChecked={Boolean(s.meta.autoSubmit)} className="mt-1" />
+          <span>
+            Publish automatically
+            <span className="block text-xs text-zinc-500">Off: the extension fills the form and attaches photos, the VA checks and presses Publish (recommended until a few listings came out right). On: it presses Publish itself when every field was found.</span>
+          </span>
+        </label>
+        <Field name="submitText" label="Publish button text (optional)" defaultValue={String(s.meta.submitText ?? "")} placeholder="e.g. Submit for review" hint="Only if the extension can't find the button by itself." />
       </ConnForm>
+      <p className="text-xs text-zinc-500">
+        {learned
+          ? `Form learned from ${label} by ${learned.by} on ${new Date(learned.at).toLocaleDateString()} (${learned.fields} fields).`
+          : `Form not learned yet: open the ${label} new-listing page, then press "Learn this form" in the extension. That lets me pin every field exactly.`}
+      </p>
     </Card>
   );
 }
 
-export function Connections({ etsy, amazon, wayfair, firstdibs, chairish, redirectUri, flash }: {
+function ExtensionCard() {
+  const [token, setToken] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<ConnResult | null>(null);
+  return (
+    <Card title="Chrome extension (1stDibs and Chairish)" status={<Status ok="partial" label="Install per VA" />} open={false}>
+      <ol className="list-decimal space-y-1 pl-5 text-sm text-zinc-600">
+        <li><a className="text-indigo-700 underline" href="/api/ext/download">Download the extension</a> and unzip it.</li>
+        <li>In Chrome open <code className={code}>chrome://extensions</code>, switch on <strong className="font-medium">Developer mode</strong>, press <strong className="font-medium">Load unpacked</strong> and pick the unzipped <code className={code}>rk-listing-uploader</code> folder.</li>
+        <li>Press <strong className="font-medium">Create pairing code</strong> below (signed in as the VA who will use that Chrome), paste it into the extension, press Pair.</li>
+        <li>Stay signed in to 1stDibs and Chairish in that Chrome. In the extension press <strong className="font-medium">Run queue</strong>, or tick &ldquo;Check every minute&rdquo;.</li>
+      </ol>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn-primary" disabled={pending} onClick={() => start(async () => { const r = await createExtTokenAction(); if (r.ok) { setToken(r.token); setCopied(false); } else setMsg(r); })}>
+          {pending ? "Creating…" : "Create pairing code"}
+        </button>
+        {token && (
+          <>
+            <code className="max-w-xs truncate rounded bg-zinc-100 px-2 py-1 font-mono text-xs" title="Pairing code">{token.slice(0, 18)}…</code>
+            <button type="button" className="btn-secondary-sm" onClick={async () => { await navigator.clipboard.writeText(token); setCopied(true); }}>{copied ? "✓ Copied" : "Copy code"}</button>
+            <span className="text-xs text-zinc-500">Treat it like a password: it lets that browser upload as you.</span>
+          </>
+        )}
+      </div>
+      <div>
+        <button type="button" className="btn-ghost-sm text-red-700" onClick={() => start(async () => setMsg(await revokeExtTokensAction()))}>Disconnect all paired extensions</button>
+        {msg && <p role="status" className={`mt-1 text-sm ${msg.ok ? "text-emerald-700" : "text-red-700"}`}>{msg.message}</p>}
+      </div>
+    </Card>
+  );
+}
+
+export function Connections({ etsy, amazon, wayfair, firstdibs, chairish, redirectUri, flash, learned }: {
   etsy: ConnSummary;
   amazon: ConnSummary;
   wayfair: ConnSummary;
@@ -297,14 +348,16 @@ export function Connections({ etsy, amazon, wayfair, firstdibs, chairish, redire
   chairish: ConnSummary;
   redirectUri: string;
   flash: string | null;
+  learned: { "1stdibs": FormMapInfo; chairish: FormMapInfo };
 }) {
   return (
     <div className="space-y-3">
       <EtsyCard s={etsy} redirectUri={redirectUri} flash={flash} />
       <AmazonCard s={amazon} />
       <WayfairCard s={wayfair} />
-      <ManualCard platform="1stdibs" label="1stDibs" s={firstdibs} note="1stDibs has no public listing API for sellers (bulk import goes through 1stDibs' own team or approved partners). The app prepares the listing; the VA pastes it." />
-      <ManualCard platform="chairish" label="Chairish" s={chairish} note="Chairish has no public listing API (its FTP feed only updates stock of existing SKUs). The app prepares the listing; the VA pastes it." />
+      <div id="extension"><ExtensionCard /></div>
+      <ManualCard platform="1stdibs" label="1stDibs" s={firstdibs} learned={learned["1stdibs"]} note="1stDibs has no listing API for sellers, so the Chrome extension fills the 1stDibs form in a signed-in browser." />
+      <ManualCard platform="chairish" label="Chairish" s={chairish} learned={learned.chairish} note="Chairish has no listing API, so the Chrome extension fills the Chairish form in a signed-in browser (Prop 65: I don't know; shipping: arrange my own, free shipping)." />
     </div>
   );
 }

@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { requireMember } from "@/lib/session";
 import { canManageConnections } from "@/lib/auth";
 import { deleteConnection, getConnection, saveConnection, type ConnPlatform } from "@/lib/connections";
-import { logEvent } from "@/lib/repo";
+import { logEvent, setAppState } from "@/lib/repo";
+import { signExtToken } from "@/lib/secrets";
 import { etsyClient, rugCategories } from "@/lib/platforms/etsy";
 import { lwaToken, searchProductTypes, US_MARKETPLACE } from "@/lib/platforms/amazon";
 import { wayfairPing } from "@/lib/platforms/wayfair";
@@ -137,7 +138,9 @@ export async function saveManualAction(platform: "1stdibs" | "chairish", form: F
   const me = await admin();
   const url = str(form, "newListingUrl");
   if (url && !/^https:\/\/([a-z0-9-]+\.)*(1stdibs|chairish)\.com\//i.test(url)) return { ok: false, message: "That doesn't look like a 1stDibs or Chairish address." };
-  await saveConnection(platform, me, { meta: { newListingUrl: url || undefined } });
+  await saveConnection(platform, me, {
+    meta: { newListingUrl: url || undefined, autoSubmit: form.get("autoSubmit") === "on", submitText: str(form, "submitText") || undefined },
+  });
   return done("Saved.");
 }
 
@@ -146,4 +149,20 @@ export async function disconnectAction(platform: ConnPlatform): Promise<ConnResu
   await deleteConnection(platform);
   await logEvent(me, "connection_removed", null, { platform });
   return done("Removed.");
+}
+
+// ---------- Chrome extension ----------
+
+/** A pairing code for the signed-in member's own browser. Shown once; works until revoked. */
+export async function createExtTokenAction(): Promise<{ ok: true; token: string } | { ok: false; message: string }> {
+  const me = await requireMember();
+  await logEvent(me, "extension_paired", null, {});
+  return { ok: true, token: signExtToken(me) };
+}
+
+export async function revokeExtTokensAction(): Promise<ConnResult> {
+  const me = await admin();
+  await setAppState("ext_revoked_before", { at: Date.now(), by: me });
+  await logEvent(me, "extensions_revoked", null, {});
+  return done("All paired extensions are disconnected. Each VA needs a new pairing code.");
 }

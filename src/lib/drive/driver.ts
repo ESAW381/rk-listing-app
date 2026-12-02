@@ -19,7 +19,8 @@ export async function bridgeConfig(): Promise<BridgeCfg | null> {
   } catch {
     cfg = null; // no DB (e.g. unit tests): just means "not configured"
   }
-  cache = { at: Date.now(), cfg };
+  // only remember a working config: right after someone connects Drive, every server instance should see it
+  cache = cfg ? { at: Date.now(), cfg } : null;
   return cfg;
 }
 

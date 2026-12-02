@@ -1,0 +1,57 @@
+import { NextResponse } from "next/server";
+import { extMember, unauthorized } from "@/lib/ext/auth";
+import { claim, EXTENSION_PLATFORMS, finish } from "@/lib/jobs";
+import { getConnection } from "@/lib/connections";
+import { getOverrides, getSkuView } from "@/lib/repo";
+import { buildPack } from "@/lib/listing/builders";
+import { effectivePrice } from "@/lib/listing/gate";
+import { platformPhotos } from "@/lib/photos";
+import { signLink } from "@/lib/secrets";
+import { PLATFORM_INFO, type Platform } from "@/config/business";
+
+/** The extension asks for its next job and gets everything needed to fill the form. */
+export async function POST(req: Request) {
+  const me = await extMember(req);
+  if (!me) return unauthorized();
+  const body = (await req.json().catch(() => ({}))) as { platforms?: string[] };
+  const platforms = (body.platforms ?? EXTENSION_PLATFORMS).filter((p): p is Platform => EXTENSION_PLATFORMS.includes(p as Platform));
+  const job = await claim("extension", me, platforms);
+  if (!job) return NextResponse.json({ ok: true, job: null });
+
+  const view = await getSkuView(job.sku);
+  const conn = await getConnection(job.platform as "1stdibs" | "chairish");
+  if (!view || view.gates[job.platform].status !== "ready") {
+    const why = view ? view.gates[job.platform].reasons.join("; ") : "SKU not found";
+    await finish(job.id, "failed", `Not ready any more: ${why}`, null);
+    return NextResponse.json({ ok: true, job: null, skipped: { sku: job.sku, why } });
+  }
+  if (!conn.meta.newListingUrl) {
+    await finish(job.id, "failed", `Set the ${PLATFORM_INFO[job.platform].label} "new listing" page in Settings first.`, null);
+    return NextResponse.json({ ok: false, message: `Set the ${PLATFORM_INFO[job.platform].label} "new listing" page in Settings first.` });
+  }
+  const price = effectivePrice(view.rec, view.state);
+  const pack = buildPack(view.rec, job.platform, price, await getOverrides(job.sku, job.platform));
+  const origin = process.env.APP_URL ?? new URL(req.url).origin;
+  const photos = platformPhotos(view.state.media, job.platform).map((p, i) => {
+    const { e, s } = signLink(p.id, 2 * 3600);
+    return { name: `${job.sku}_${String(i + 1).padStart(2, "0")}.jpg`, url: `${origin}/api/public/img/${p.id}?e=${e}&s=${s}` };
+  });
+  return NextResponse.json({
+    ok: true,
+    job: { id: job.id, sku: job.sku, platform: job.platform, label: PLATFORM_INFO[job.platform].label },
+    listing: {
+      priceOnRequest: view.rec.priceOnRequest,
+      price,
+      widthIn: view.rec.widthIn,
+      lengthIn: view.rec.lengthIn,
+      fields: pack.fields.map((f) => ({ key: f.key, label: f.label, value: f.value })),
+      photos,
+    },
+    settings: {
+      newListingUrl: conn.meta.newListingUrl,
+      autoSubmit: Boolean(conn.meta.autoSubmit),
+      selectors: conn.meta.selectors ?? {},
+      submitText: conn.meta.submitText ?? null,
+    },
+  });
+}

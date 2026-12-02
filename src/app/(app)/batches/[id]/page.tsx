@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getBatch } from "@/lib/repo";
 import { PLATFORMS, PLATFORM_INFO } from "@/config/business";
 import { BatchTable } from "@/components/BatchTable";
+import { UploadAll } from "@/components/UploadAll";
 
 export default async function BatchPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -19,6 +20,8 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
           {views.length} SKUs{batch.photo_count ? ` · ${batch.photo_count} photographed in this shoot` : ""} · from {batch.source_file}
         </p>
       </div>
+
+      <UploadAll scope="batch" skus={views.map((v) => v.rec.sku)} />
 
       <BatchTable
         platforms={PLATFORMS.map((p) => ({ key: p, label: PLATFORM_INFO[p].label }))}

@@ -120,3 +120,23 @@ create table if not exists connections (
 -- What the marketplace said when we uploaded through its API.
 alter table platform_status add column if not exists external_id text;
 alter table platform_status add column if not exists external_state text;
+
+-- Upload queue for "Upload all": server jobs (Etsy, Amazon) run by the app; extension jobs (1stDibs, Chairish)
+-- are claimed by the Chrome extension running in a VA's browser.
+create table if not exists upload_jobs (
+  id           bigserial primary key,
+  sku          text not null references skus(sku) on delete cascade,
+  platform     text not null,
+  runner       text not null check (runner in ('server','extension')),
+  status       text not null default 'queued' check (status in ('queued','running','needs_review','done','failed','cancelled')),
+  message      text,
+  url          text,
+  attempts     int not null default 0,
+  created_by   text not null,
+  claimed_by   text,
+  created_at   timestamptz not null default now(),
+  started_at   timestamptz,
+  finished_at  timestamptz
+);
+create unique index if not exists upload_jobs_one_active on upload_jobs (sku, platform) where status in ('queued','running','needs_review');
+create index if not exists upload_jobs_queue on upload_jobs (runner, status, id);

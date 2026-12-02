@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 300px; margin: 0; font: 13px/1.45 -apple-system, "Segoe UI", sans-serif; color: #18181b; }
+  header { background: #4338ca; color: #fff; padding: 10px 14px; font-weight: 600; }
+  main { padding: 12px 14px; }
+  label { display: block; font-size: 12px; color: #52525b; margin: 8px 0 3px; }
+  input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #d4d4d8; border-radius: 6px; font: 12px ui-monospace, monospace; }
+  button { width: 100%; margin-top: 8px; padding: 8px; border: 0; border-radius: 6px; font-weight: 600; cursor: pointer; background: #f4f4f5; color: #27272a; transition: background-color 150ms; }
+  button.primary { background: #4338ca; color: #fff; }
+  button.primary:hover { background: #3730a3; }
+  button:hover { background: #e4e4e7; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; }
+  .muted { color: #71717a; font-size: 12px; }
+  #msg { margin-top: 10px; font-size: 12px; min-height: 16px; }
+  .ok { color: #047857; } .err { color: #b91c1c; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>R&amp;K Listing Uploader</header>
+<main>
+  <section id="pair" class="hidden">
+    <p class="muted">Pair this browser with the app: in the app open <b>Settings → Chrome extension</b>, press <b>Create pairing code</b>, paste it here.</p>
+    <label for="appUrl">App address</label>
+    <input id="appUrl" type="text" value="https://rk-listing-app.vercel.app">
+    <label for="token">Pairing code</label>
+    <input id="token" type="password" placeholder="rkx1.…" autocomplete="off">
+    <button id="pairBtn" class="primary">Pair</button>
+  </section>
+  <section id="ready" class="hidden">
+    <div>Signed in as <b id="member"></b></div>
+    <div class="muted" id="queue">…</div>
+    <div id="waitBox" class="hidden">
+      <button id="pubBtn" class="primary">It's published</button>
+      <button id="skipBtn">Skip this one</button>
+    </div>
+    <button id="runBtn" class="primary">Run queue</button>
+    <button id="learnBtn">Learn this form</button>
+    <div class="row"><input type="checkbox" id="autoRun"><label for="autoRun" style="margin:0">Check for new uploads every minute</label></div>
+    <p class="muted">Stay signed in to 1stDibs and Chairish in this Chrome. The extension opens each new-listing page, fills it and attaches the photos.</p>
+    <button id="unpairBtn">Unpair</button>
+  </section>
+  <div id="msg" role="status"></div>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

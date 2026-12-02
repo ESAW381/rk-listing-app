@@ -23,7 +23,15 @@ export type AmazonMeta = {
 };
 export type WayfairSecret = { clientId: string; clientSecret: string };
 export type WayfairMeta = { supplierId?: string; env?: "sandbox" | "production" };
-export type ManualMeta = { newListingUrl?: string };
+export type ManualMeta = {
+  newListingUrl?: string;
+  /** extension publishes by itself; off = it fills everything and waits for the VA to press Publish */
+  autoSubmit?: boolean;
+  /** exact CSS selectors per listing field, learned from the real form (overrides label matching) */
+  selectors?: Record<string, string>;
+  /** text of the button that publishes, e.g. "Submit for review" */
+  submitText?: string;
+};
 
 type Shapes = {
   etsy: { secret: EtsySecret; meta: EtsyMeta };

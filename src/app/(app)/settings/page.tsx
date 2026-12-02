@@ -19,6 +19,11 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const flash = (await searchParams).etsy ?? null;
   const h = await headers();
   const origin = process.env.APP_URL ?? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}`;
+  const fm = async (p: string) => {
+    const v = await appState(`formmap:${p}`);
+    return v ? { at: String(v.at), by: String(v.by), fields: Array.isArray(v.fields) ? v.fields.length : 0, url: String(v.url) } : null;
+  };
+  const learned = { "1stdibs": await fm("1stdibs"), chairish: await fm("chairish") };
   const [etsy, amazon, wayfair, firstdibs, chairish] = await Promise.all(
     (["etsy", "amazon", "wayfair", "1stdibs", "chairish"] as const).map((p) => connectionSummary(p)),
   );
@@ -81,7 +86,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         </p>
         {canManageConnections(me) ? (
           <div className="mt-3">
-            <Connections etsy={etsy} amazon={amazon} wayfair={wayfair} firstdibs={firstdibs} chairish={chairish} redirectUri={`${origin}/api/connect/etsy/callback`} flash={flash} />
+            <Connections etsy={etsy} amazon={amazon} wayfair={wayfair} firstdibs={firstdibs} chairish={chairish} redirectUri={`${origin}/api/connect/etsy/callback`} flash={flash} learned={learned} />
           </div>
         ) : (
           <p className="mt-3 text-sm text-zinc-600">Only admins can change marketplace connections.</p>

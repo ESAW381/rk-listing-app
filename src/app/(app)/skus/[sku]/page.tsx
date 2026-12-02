@@ -14,6 +14,7 @@ import { CopyAll } from "@/components/CopyAll";
 import { PhotoGallery } from "@/components/PhotoGallery";
 import { SkuNav } from "@/components/SkuNav";
 import { UploadPanel } from "@/components/UploadPanel";
+import { UploadAll } from "@/components/UploadAll";
 import { requirements } from "@/lib/platforms/requirements";
 import { getConnection } from "@/lib/connections";
 import { platformPhotos } from "@/lib/photos";
@@ -147,6 +148,8 @@ export default async function SkuPage({ params, searchParams }: { params: Promis
       </section>
 
       {/* platform listing */}
+      <UploadAll scope="sku" skus={[sku]} />
+
       <section className="card">
         <div role="tablist" aria-label="Platform" className="flex gap-1 overflow-x-auto border-b border-zinc-200 px-3 pt-2">
           {PLATFORMS.map((pl) => (

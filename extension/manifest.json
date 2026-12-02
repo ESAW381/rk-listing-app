@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "R&K Listing Uploader",
+  "version": "1.0.0",
+  "description": "Uploads queued Rug & Kilim listings to 1stDibs and Chairish from the R&K listing app.",
+  "permissions": ["storage", "tabs", "scripting", "alarms"],
+  "host_permissions": [
+    "https://rk-listing-app.vercel.app/*",
+    "https://*.1stdibs.com/*",
+    "https://www.chairish.com/*",
+    "http://localhost/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+}

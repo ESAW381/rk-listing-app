@@ -44,3 +44,26 @@ export function hint(v: string | undefined | null): string | null {
   if (!v) return null;
   return v.length <= 8 ? "••••" : `${v.slice(0, 4)}…${v.slice(-4)}`;
 }
+
+/**
+ * Chrome extension pairing token: who the VA is, signed by the app. Lives in the extension's storage.
+ * Tokens issued before `revokedBefore` (Settings → Disconnect all extensions) stop working.
+ */
+export function signExtToken(member: string): string {
+  const payload = Buffer.from(JSON.stringify({ m: member, iat: Date.now() })).toString("base64url");
+  const sig = crypto.createHmac("sha256", key()).update(`ext.${payload}`).digest("base64url");
+  return `rkx1.${payload}.${sig}`;
+}
+
+export function readExtToken(token: string | null | undefined): { member: string; iat: number } | null {
+  const m = token?.match(/^rkx1\.([\w-]+)\.([\w-]+)$/);
+  if (!m) return null;
+  const want = crypto.createHmac("sha256", key()).update(`ext.${m[1]}`).digest("base64url");
+  if (want.length !== m[2].length || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(m[2]))) return null;
+  try {
+    const { m: member, iat } = JSON.parse(Buffer.from(m[1], "base64url").toString("utf8"));
+    return typeof member === "string" && typeof iat === "number" ? { member, iat } : null;
+  } catch {
+    return null;
+  }
+}

@@ -29,7 +29,7 @@ describe.skipIf(!run)("database flow", () => {
   beforeAll(async () => {
     process.env.DRIVE_MASTER_FOLDER_ID = "master";
     const db = sql();
-    await db`truncate batches, skus, drive_index, sku_media, price_approvals, flag_resolutions, platform_status, overrides, events, app_state, connections restart identity cascade`;
+    await db`truncate batches, skus, drive_index, sku_media, price_approvals, flag_resolutions, platform_status, overrides, events, app_state, connections, upload_jobs restart identity cascade`;
   });
 
   it("imports the doc, keeping doc order and status-line history", async () => {
@@ -236,6 +236,61 @@ describe.skipIf(!run)("database flow", () => {
       const s = await connectionSummary("amazon");
       expect(JSON.stringify(s)).not.toContain('"s"');
       expect(s.hasToken).toBe(true);
+    });
+
+    it("Upload all: queues only what can succeed, runs Etsy+Amazon from the app, hands 1stDibs/Chairish to the extension", async () => {
+      const jobs = await import("@/lib/jobs");
+      const photo = (i: number) => ({ id: `q${i}`, name: `36077_${i}.JPG`, order: i, size: 1, mimeType: "image/jpeg", dims: null });
+      await repo.saveMedia("36077", "kf2", "x/Done/36077", { photos: [1, 2].map(photo), webp: [], other: [] } as never);
+
+      const r = await jobs.enqueue(["36077", "36518"], "Sajid");
+      const queued = await sql()`select sku, platform, runner from upload_jobs order by id`;
+      // 36518 is a new rug: never queued for Etsy, with the reason given
+      expect(r.skipped).toEqual(expect.arrayContaining([{ sku: "36518", platform: "etsy", reason: "Etsy only takes vintage rugs (20+ years)" }]));
+      expect(queued.some((q) => q.sku === "36518" && q.platform === "etsy")).toBe(false);
+      expect(queued.filter((q) => q.sku === "36077").map((q) => `${q.platform}:${q.runner}`).sort()).toEqual(
+        expect.arrayContaining(["amazon:server", "etsy:server"]),
+      );
+      // pressing it again doesn't duplicate anything
+      const again = await jobs.enqueue(["36077"], "Josh");
+      expect(again.queued).toBe(0);
+
+      // server worker: one job per call, Amazon checks before it submits
+      const ran: string[] = [];
+      for (let i = 0; i < 6; i++) {
+        const x = await jobs.runNextServerJob("Sajid", "https://app.test");
+        if (!x) break;
+        ran.push(`${x.job.sku}:${x.job.platform}:${x.result.ok}`);
+      }
+      expect(ran).toEqual(expect.arrayContaining(["36077:etsy:true", "36077:amazon:true"]));
+      const v = (await repo.getSkuView("36077"))!;
+      expect(v.gates.etsy.status).toBe("uploaded");
+      expect(v.gates.amazon.status).toBe("uploaded");
+      expect(v.state.platformStatus.etsy!.by).toBe("Sajid");
+    });
+
+    it("extension jobs: claimed once even by two browsers, done marks the platform uploaded by that VA", async () => {
+      const jobs = await import("@/lib/jobs");
+      const before = await sql()`select count(*)::int n from upload_jobs where runner = 'extension' and status = 'queued'`;
+      expect(before[0].n).toBeGreaterThan(0);
+      const [a, b] = await Promise.all([jobs.claim("extension", "Ayesha"), jobs.claim("extension", "Bilal")]);
+      expect(a && b && a.id !== b.id).toBe(true);
+      await jobs.reportExtensionResult(a!.id, "Ayesha", "needs_review", null, "filled");
+      await jobs.reportExtensionResult(a!.id, "Ayesha", "done", "https://www.chairish.com/product/123", null);
+      const v = (await repo.getSkuView(a!.sku))!;
+      expect(v.state.platformStatus[a!.platform]).toMatchObject({ status: "uploaded", by: "Ayesha", source: "extension", url: "https://www.chairish.com/product/123" });
+      await expect(jobs.reportExtensionResult(a!.id, "Ayesha", "done", null, null)).rejects.toThrow(/already done/);
+      await jobs.reportExtensionResult(b!.id, "Bilal", "failed", null, "Tab closed");
+      expect(await jobs.retryJob(b!.id)).toBe(true);
+      expect((await jobs.claim("extension", "Bilal"))?.id).toBe(b!.id);
+    });
+
+    it("a job stuck in running (closed browser) goes back to the queue", async () => {
+      const jobs = await import("@/lib/jobs");
+      const [j] = await sql()`select id from upload_jobs where runner = 'extension' and status = 'running' limit 1`;
+      await sql()`update upload_jobs set started_at = now() - interval '20 minutes' where id = ${j.id}`;
+      const again = await jobs.claim("extension", "Bilal");
+      expect(again?.id).toBe(j.id);
     });
   });
 });

@@ -56,6 +56,8 @@ Batch doc → checked SKU records → photos from Drive → copy-ready listings 
 
 **Where the API keys go:** Settings → Marketplace connections in the app. They're encrypted (AES-256-GCM, key derived from `APP_SECRET`) in `rk.connections` and never shown again after saving. Env vars (`ETSY_KEYSTRING`, `ETSY_SHARED_SECRET`, `AMAZON_LWA_CLIENT_ID`, `AMAZON_LWA_CLIENT_SECRET`, `AMAZON_REFRESH_TOKEN`, `WAYFAIR_CLIENT_ID`, `WAYFAIR_CLIENT_SECRET`) override the saved keys if set. Never put keys in the code, GitHub, Drive or chat. Changing `APP_SECRET` means re-entering the keys. Set `ADMINS` to limit who can change connections (default: whole team).
 
+**Upload all** (SKU page, batch page) queues every ready platform in `upload_jobs`. Etsy and Amazon jobs run from the page that queued them, one per request (Amazon: check, then submit only if the check passes). 1stDibs and Chairish jobs are taken by the **Chrome extension** (`extension/`, downloadable from Settings): it opens the platform's new-listing page in the VA's signed-in Chrome, fills fields by learned selectors or visible labels, attaches photos once, then either publishes (when "Publish automatically" is on and every field was found) or waits for the VA to publish and confirm. "Learn this form" in the extension sends the real form's field list (no values) to the app so exact selectors can be pinned. Jobs stuck running for 15 minutes go back to the queue; filled-but-unconfirmed jobs fail after 6 hours so they can be retried.
+
 Safety: every upload goes through the same gate as the rest of the app (price confirmed, no open issues, photos), asks for confirmation, and takes a per-SKU lock so a double click or two VAs can't create two listings.
 
 ## Tests
