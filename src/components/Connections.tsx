@@ -180,9 +180,9 @@ function EtsyCard({ s, redirectUri, flash }: { s: ConnSummary; redirectUri: stri
       <div>
         <h4 className="text-sm font-semibold">1. Etsy app keys</h4>
         <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-zinc-600">
-          <li>Open <a className="text-indigo-700 underline" href="https://www.etsy.com/developers/your-apps" target="_blank" rel="noreferrer">etsy.com/developers/your-apps</a> → Create a new app (signed in as the shop owner).</li>
+          <li>Open <a className="text-indigo-700 underline" href="https://www.etsy.com/developers/your-apps" target="_blank" rel="noreferrer">etsy.com/developers/your-apps</a> → <strong className="font-medium">Create a seller app</strong> (signed in as the shop owner; approved within minutes, for your own shop only).</li>
           <li>Add this <strong className="font-medium">Callback URL</strong>: <code className={code}>{redirectUri}</code></li>
-          <li>Copy the <strong className="font-medium">Keystring</strong> and <strong className="font-medium">Shared secret</strong> here. New apps start in personal access, which is enough for your own shop.</li>
+          <li>Open <strong className="font-medium">See API key details</strong> and copy the <strong className="font-medium">Keystring</strong> and <strong className="font-medium">Shared secret</strong> here.</li>
         </ol>
         <div className="mt-3">
           <ConnForm action={saveEtsyKeysAction} submit="Save keys">
