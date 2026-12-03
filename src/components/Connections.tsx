@@ -277,10 +277,17 @@ function WayfairCard({ s }: { s: ConnSummary }) {
 export type FormMapInfo = { at: string; by: string; fields: number; url: string } | null;
 
 function ManualCard({ platform, label, s, note, learned }: { platform: "1stdibs" | "chairish"; label: string; s: ConnSummary; note: string; learned: FormMapInfo }) {
-  const ready = Boolean(s.meta.newListingUrl);
+  const url = String(s.meta.newListingUrl ?? "");
+  const wrongSite = Boolean(url) && !new RegExp(`^https://([a-z0-9-]+\\.)*${platform === "1stdibs" ? "1stdibs" : "chairish"}\\.com/`, "i").test(url);
+  const ready = Boolean(url) && !wrongSite;
   return (
-    <Card title={label} status={<Status ok={ready ? true : "partial"} label={ready ? (s.meta.autoSubmit ? "Extension · auto-publish" : "Extension · review before publish") : "Set the new-listing page"} />}>
+    <Card title={label} open={wrongSite} status={<Status ok={ready ? true : "partial"} label={wrongSite ? "Wrong site saved" : ready ? (s.meta.autoSubmit ? "Extension · auto-publish" : "Extension · review before publish") : "Set the new-listing page"} />}>
       <p className="text-sm text-zinc-600">{note}</p>
+      {wrongSite && (
+        <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
+          The saved page ({url}) isn&apos;t on {label}. Start a new listing on {platform === "1stdibs" ? "1stdibs.com" : "chairish.com"}, copy that tab&apos;s address, paste it below and save.
+        </p>
+      )}
       <ConnForm action={(f) => saveManualAction(platform, f)} submit="Save">
         <Field
           name="newListingUrl"

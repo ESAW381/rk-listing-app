@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Requirement } from "@/lib/platforms/requirements";
@@ -97,17 +97,68 @@ export function UploadPanel(p: Props) {
     }
   }
 
-  async function openManual() {
-    await navigator.clipboard.writeText(p.copyText).catch(() => {});
-    const a = document.createElement("a");
-    a.href = `/api/photos/${p.sku}/${p.platform}`;
-    a.click();
-    if (p.newListingUrl) window.open(p.newListingUrl, "_blank", "noopener");
+  // 1stDibs must open 1stdibs.com, Chairish chairish.com (catches a pasted-in-the-wrong-box address)
+  const hostOk = (url?: string) => !url || new RegExp(p.platform === "1stdibs" ? "^https://([a-z0-9-]+\\.)*1stdibs\\.com/" : "^https://([a-z0-9-]+\\.)*chairish\\.com/", "i").test(url);
+  const [photoState, setPhotoState] = useState<null | "building" | "done" | "error">(null);
+  const [extState, setExtState] = useState<null | { status: string; message?: string | null; url?: string | null }>(null);
+
+  function openManual() {
+    if (!hostOk(p.newListingUrl)) {
+      setResult({ ok: false, message: `The ${p.label} "new listing" page in Settings points to another site (${p.newListingUrl}). Fix it in Settings → Marketplace connections → ${p.label}.` });
+      return;
+    }
+    // open the tab first, inside the click: Chrome blocks tabs opened after an await
+    const tab = p.newListingUrl ? window.open(p.newListingUrl, "_blank") : null;
+    navigator.clipboard.writeText(p.copyText).catch(() => {});
     setResult({
       ok: true,
-      message: `Listing copied and photos downloading.${p.newListingUrl ? ` ${p.label} opened in a new tab.` : ` Add the ${p.label} "new listing" page in Settings to open it automatically.`} Paste, publish, then press Mark as uploaded below.`,
+      message: `Listing copied.${p.newListingUrl ? (tab ? ` ${p.label} opened in a new tab.` : ` Chrome blocked the new tab; allow pop-ups for this site, or open ${p.label} yourself.`) : ` Add the ${p.label} "new listing" page in Settings to open it automatically.`} Paste the fields, add the photos, publish, then press Mark as uploaded below.`,
     });
+    // photos: build the zip with a visible progress state, then save it
+    setPhotoState("building");
+    fetch(`/api/photos/${p.sku}/${p.platform}`)
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then((blob) => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `${p.sku}-${p.platform}-photos.zip`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+        setPhotoState("done");
+      })
+      .catch(() => setPhotoState("error"));
   }
+
+  // hand this SKU to the Chrome extension, then follow its job until it's published or fails
+  async function sendToExtension() {
+    if (!hostOk(p.newListingUrl)) {
+      setResult({ ok: false, message: `The ${p.label} "new listing" page in Settings points to another site. Fix it in Settings first.` });
+      return;
+    }
+    setResult(null);
+    setExtState({ status: "queuing" });
+    const r = await fetch("/api/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ skus: [p.sku], platforms: [p.platform] }) })
+      .then((x) => x.json())
+      .catch(() => null);
+    if (!r?.ok || (!r.queued && r.skipped?.length)) {
+      setExtState(null);
+      setResult({ ok: false, message: r?.skipped?.[0]?.reason ?? r?.message ?? "Couldn't queue it." });
+      return;
+    }
+    setExtState({ status: "queued" });
+  }
+
+  useEffect(() => {
+    if (!extState || ["done", "failed", "cancelled"].includes(extState.status)) return;
+    const t = setInterval(async () => {
+      const r = await fetch(`/api/jobs?skus=${p.sku}`, { cache: "no-store" }).then((x) => x.json()).catch(() => null);
+      const j = r?.jobs?.find((x: { platform: string }) => x.platform === p.platform);
+      if (!j) return;
+      setExtState({ status: j.status, message: j.message, url: j.url });
+      if (j.status === "done") router.refresh();
+    }, 4000);
+    return () => clearInterval(t);
+  }, [extState, p.sku, p.platform, router]);
 
   const blocked = !p.ready;
   const primary = "btn-primary";
@@ -119,9 +170,14 @@ export function UploadPanel(p: Props) {
 
       <div className="flex flex-wrap items-center gap-2">
         {p.kind === "manual" && (
-          <button type="button" className={primary} disabled={blocked} onClick={openManual}>
-            Open {p.label} &amp; copy listing
-          </button>
+          <>
+            <button type="button" className={primary} disabled={blocked || (extState !== null && !["done", "failed", "cancelled"].includes(extState.status))} onClick={sendToExtension}>
+              Upload with Chrome extension
+            </button>
+            <button type="button" className="btn-secondary-sm" disabled={blocked} onClick={openManual}>
+              Open {p.label} &amp; copy (by hand)
+            </button>
+          </>
         )}
 
         {(p.kind === "etsy" || p.kind === "amazon") && !p.connected && (
@@ -174,6 +230,27 @@ export function UploadPanel(p: Props) {
             {p.kind === "etsy" ? `Creating the listing and uploading ${p.photoCount} photos… this can take a minute.` : "Submitting…"}
           </p>
           <div className="h-1 overflow-hidden rounded-full bg-zinc-200"><div className="h-full w-1/3 animate-[indeterminate_1.2s_ease-in-out_infinite] rounded-full bg-indigo-500" /></div>
+        </div>
+      )}
+      {photoState && (
+        <p className={`text-sm ${photoState === "error" ? "text-red-700" : "text-zinc-600"}`} aria-live="polite">
+          {photoState === "building" && <>Preparing {p.photoCount} photos for download… <span className="text-zinc-400">(about 20–40 seconds)</span></>}
+          {photoState === "done" && <>✓ Photos downloaded ({p.photoCount}).</>}
+          {photoState === "error" && <>Photo download failed. Try again, or use the Photos section above.</>}
+        </p>
+      )}
+      {photoState === "building" && <div className="h-1 overflow-hidden rounded-full bg-zinc-200"><div className="h-full w-1/3 animate-[indeterminate_1.2s_ease-in-out_infinite] rounded-full bg-indigo-500" /></div>}
+      {extState && (
+        <div role="status" className={`rounded-lg p-3 text-sm ${extState.status === "done" ? "bg-emerald-50 text-emerald-900" : extState.status === "failed" ? "bg-red-50 text-red-900" : "bg-indigo-50 text-indigo-900"}`}>
+          {extState.status === "queuing" && "Sending to the extension…"}
+          {extState.status === "queued" && (
+            <>Waiting for the Chrome extension. Open it in a Chrome signed in to {p.label} and press <strong className="font-medium">Run queue</strong> (or tick &ldquo;Check every minute&rdquo;). Not installed yet? <Link href="/settings#extension" className="underline">Set it up</Link>.</>
+          )}
+          {extState.status === "running" && "The extension is filling the form now…"}
+          {extState.status === "needs_review" && <>Filled. {extState.message} Check it in that tab, press {p.label}&apos;s Publish, then confirm in the extension.</>}
+          {extState.status === "done" && <>✓ Published{extState.url ? <> · <a href={extState.url} target="_blank" rel="noreferrer" className="underline">Open</a></> : null}.</>}
+          {extState.status === "failed" && <>Didn&apos;t go through: {extState.message}</>}
+          {extState.status === "cancelled" && "Cancelled."}
         </div>
       )}
       {result && <ResultBox r={result} />}

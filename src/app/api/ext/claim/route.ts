@@ -25,6 +25,11 @@ export async function POST(req: Request) {
     await finish(job.id, "failed", `Not ready any more: ${why}`, null);
     return NextResponse.json({ ok: true, job: null, skipped: { sku: job.sku, why } });
   }
+  const site = job.platform === "1stdibs" ? /^https:\/\/([a-z0-9-]+\.)*1stdibs\.com\//i : /^https:\/\/([a-z0-9-]+\.)*chairish\.com\//i;
+  if (conn.meta.newListingUrl && !site.test(conn.meta.newListingUrl)) {
+    await finish(job.id, "failed", `The ${PLATFORM_INFO[job.platform].label} "new listing" page in Settings points to another site.`, null);
+    return NextResponse.json({ ok: false, message: `The ${PLATFORM_INFO[job.platform].label} "new listing" page in Settings points to another site. Fix it in Settings.` });
+  }
   if (!conn.meta.newListingUrl) {
     await finish(job.id, "failed", `Set the ${PLATFORM_INFO[job.platform].label} "new listing" page in Settings first.`, null);
     return NextResponse.json({ ok: false, message: `Set the ${PLATFORM_INFO[job.platform].label} "new listing" page in Settings first.` });

@@ -137,7 +137,9 @@ export async function saveWayfairAction(form: FormData): Promise<ConnResult> {
 export async function saveManualAction(platform: "1stdibs" | "chairish", form: FormData): Promise<ConnResult> {
   const me = await admin();
   const url = str(form, "newListingUrl");
-  if (url && !/^https:\/\/([a-z0-9-]+\.)*(1stdibs|chairish)\.com\//i.test(url)) return { ok: false, message: "That doesn't look like a 1stDibs or Chairish address." };
+  const site = platform === "1stdibs" ? "1stdibs" : "chairish";
+  if (url && !new RegExp(`^https://([a-z0-9-]+\\.)*${site}\\.com/`, "i").test(url))
+    return { ok: false, message: `That's not a ${platform === "1stdibs" ? "1stDibs" : "Chairish"} address. Start a new listing on ${platform === "1stdibs" ? "1stdibs.com" : "chairish.com"} and copy the address from that tab.` };
   await saveConnection(platform, me, {
     meta: { newListingUrl: url || undefined, autoSubmit: form.get("autoSubmit") === "on", submitText: str(form, "submitText") || undefined },
   });
