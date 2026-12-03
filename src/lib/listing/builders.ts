@@ -8,6 +8,7 @@ import {
   type Platform,
 } from "@/config/business";
 import type { SkuRecord } from "../doc/normalize";
+import { chairishPicks, type Pick } from "./chairish";
 
 export type PackField = {
   key: string;
@@ -15,6 +16,8 @@ export type PackField = {
   value: string;
   multiline?: boolean;
   hint?: string;
+  /** For pick-from-list fields: candidates per value, used by the Chrome extension. */
+  pick?: Pick;
 };
 
 export type ListingPack = {
@@ -147,19 +150,21 @@ function buildChairish(r: SkuRecord, price: number | null): ListingPack {
   const year = /^\d{4}s$/.test(decade) ? decade.slice(0, 4) : "";
   const dominant = r.colors[0] ?? "";
   if (/polychromatic/i.test(dominant)) warnings.push('Color is "Polychromatic": pick the closest Chairish dominant color by eye.');
+  const picks = chairishPicks(r);
+  const firsts = (p: Pick) => p.options.slice(0, p.max).map((o) => o[0]).join(", ");
   return {
     platform: "chairish",
     warnings,
     fields: [
       { key: "title", label: "Title of your listing", value: r.thirdPartyTitle },
-      { key: "category", label: "Category", value: CHAIRISH_DEFAULTS.category },
+      { key: "category", label: "Category", value: firsts(picks.category) || CHAIRISH_DEFAULTS.category, pick: picks.category },
       { key: "description", label: "Description", value: paragraphs(r.description), multiline: true },
-      { key: "brand", label: "Brand", value: BRAND },
-      { key: "style", label: "Style", value: r.mainCategory },
-      { key: "materials", label: "Materials", value: r.content },
+      { key: "brand", label: "Brand", value: BRAND, pick: { options: [[BRAND]], max: 1, search: true } },
+      { key: "style", label: "Styles", value: firsts(picks.style), pick: picks.style },
+      { key: "materials", label: "Materials", value: firsts(picks.materials) || r.content, pick: picks.materials },
       { key: "prop65", label: "Prop 65 warning", value: CHAIRISH_DEFAULTS.prop65 },
-      { key: "dominantColor", label: "Dominant color", value: dominant },
-      { key: "accentColors", label: "Accent colors", value: r.colors.slice(1).join(", ") },
+      { key: "dominantColor", label: "Dominant color", value: firsts(picks.dominantColor) || dominant, pick: picks.dominantColor },
+      { key: "accentColors", label: "Accent colors", value: firsts(picks.accentColors), pick: picks.accentColors },
       { key: "width", label: "Width (in)", value: String(r.widthIn ?? "") },
       { key: "depth", label: "Depth (in)", value: String(r.lengthIn ?? "") },
       { key: "height", label: "Height (in)", value: CHAIRISH_DEFAULTS.heightIn },

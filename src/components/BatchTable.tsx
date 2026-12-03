@@ -35,6 +35,13 @@ export function BatchTable({ rows, platforms }: { rows: BatchRow[]; platforms: {
   const [platform, setPlatform] = useState<string>("all");
   const [q, setQ] = useState("");
   const search = useRef<HTMLInputElement>(null);
+  // "Send to Chrome": one marketplace at a time, the selected SKUs (or every ready one)
+  const extPlatforms = platforms.filter((p) => p.key === "1stdibs" || p.key === "chairish");
+  const [sendTo, setSendTo] = useState(extPlatforms[0]?.key ?? "");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState<{ ok: boolean; text: string; skipped: string[] } | null>(null);
+  const [queuedHere, setQueuedHere] = useState<Set<string>>(new Set()); // "sku:platform" sent from this page
 
   // "/" jumps to search, Esc clears filters: fast for a team going through 40+ SKUs
   useEffect(() => {
@@ -74,6 +81,46 @@ export function BatchTable({ rows, platforms }: { rows: BatchRow[]; platforms: {
     [rows, test],
   );
   const readyListings = rows.reduce((n, r) => n + shownPlatforms.filter((p) => r.gates[p.key].status === "ready").length, 0);
+
+  const readyFor = (r: BatchRow) => r.gates[sendTo]?.status === "ready" && !queuedHere.has(`${r.sku}:${sendTo}`);
+  const readyRows = rows.filter(readyFor);
+  const chosenSkus = selected.size ? [...selected].filter((s) => rows.some((r) => r.sku === s && readyFor(r))) : readyRows.map((r) => r.sku);
+  const toggle = (sku: string) =>
+    setSelected((cur) => {
+      const n = new Set(cur);
+      if (n.has(sku)) n.delete(sku);
+      else n.add(sku);
+      return n;
+    });
+
+  async function sendToChrome() {
+    if (!chosenSkus.length) return;
+    setSending(true);
+    setSent(null);
+    const label = platforms.find((p) => p.key === sendTo)?.label ?? sendTo;
+    try {
+      const res = await fetch("/api/jobs", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ skus: chosenSkus, platforms: [sendTo] }) });
+      const j = await res.json().catch(() => ({ ok: false, message: `The app answered ${res.status}.` }));
+      if (!j.ok) setSent({ ok: false, text: j.message ?? "Couldn't queue them.", skipped: [] });
+      else {
+        const skipped = (j.skipped ?? []).map((s: { sku: string; reason: string }) => `${s.sku}: ${s.reason}`);
+        setSent({
+          ok: j.queued > 0,
+          text: j.queued
+            ? `Queued ${j.queued} for ${label}. In Chrome, open the R&K extension and press Run queue: it opens them one by one and waits for your review.`
+            : `Nothing new was queued for ${label}.`,
+          skipped,
+        });
+        setQueuedHere((cur) => new Set([...cur, ...chosenSkus.map((s) => `${s}:${sendTo}`)]));
+        setSelected(new Set());
+        router.refresh();
+      }
+    } catch (e) {
+      setSent({ ok: false, text: (e as Error).message, skipped: [] });
+    } finally {
+      setSending(false);
+    }
+  }
 
   const filtered = rows.filter((r) => {
     if (!test[status](r)) return false;
@@ -154,6 +201,50 @@ export function BatchTable({ rows, platforms }: { rows: BatchRow[]; platforms: {
         </div>
       </div>
 
+      {extPlatforms.length > 0 && (
+        <div className="card flex flex-wrap items-center gap-3 p-3">
+          <span className="text-sm font-medium">Send to Chrome</span>
+          <div role="radiogroup" aria-label="Marketplace" className="inline-flex rounded-md bg-zinc-100 p-0.5">
+            {extPlatforms.map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                role="radio"
+                aria-checked={sendTo === p.key}
+                onClick={() => { setSendTo(p.key); setSelected(new Set()); setSent(null); }}
+                className={`rounded px-3 py-1 text-sm transition-colors duration-150 ${sendTo === p.key ? "bg-white font-medium text-zinc-900 shadow-sm" : "text-zinc-600 hover:text-zinc-900"}`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-xs text-zinc-500">
+            {selected.size
+              ? `${chosenSkus.length} selected`
+              : readyRows.length
+                ? `Nothing ticked: all ${readyRows.length} ready will go. Tick rows to send only some.`
+                : "No SKUs are ready for this marketplace."}
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            {selected.size > 0 && <button type="button" className="btn-ghost-sm" onClick={() => setSelected(new Set())}>Clear</button>}
+            <button type="button" className="btn-primary" disabled={sending || !chosenSkus.length} onClick={sendToChrome}>
+              {sending ? "Queuing…" : `Send ${chosenSkus.length || ""} to ${platforms.find((p) => p.key === sendTo)?.label}`.replace("  ", " ")}
+            </button>
+          </div>
+          {sent && (
+            <div className={`w-full rounded-md p-2.5 text-sm animate-[fade-in_150ms_ease-out] ${sent.ok ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900"}`} role="status">
+              {sent.text}
+              {sent.skipped.length > 0 && (
+                <details className="mt-1 text-xs">
+                  <summary className="cursor-pointer">{sent.skipped.length} not queued</summary>
+                  <ul className="mt-1 space-y-0.5">{sent.skipped.slice(0, 30).map((s) => <li key={s}>{s}</li>)}</ul>
+                </details>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       <p className="text-xs text-zinc-500" role="status">
         Showing {filtered.length} of {rows.length} SKUs
         {status !== "all" && <> · {FILTERS.find((f) => f.key === status)?.label.toLowerCase()}</>}
@@ -169,6 +260,17 @@ export function BatchTable({ rows, platforms }: { rows: BatchRow[]; platforms: {
         <table className="w-full text-sm">
           <thead className="border-b border-zinc-200 text-left text-xs text-zinc-500">
             <tr>
+              {extPlatforms.length > 0 && (
+                <th className="w-8 py-2 pl-4">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select every SKU shown that is ready for ${platforms.find((p) => p.key === sendTo)?.label}`}
+                    checked={filtered.some(readyFor) && filtered.filter(readyFor).every((r) => selected.has(r.sku))}
+                    onChange={(e) => setSelected(e.target.checked ? new Set([...selected, ...filtered.filter(readyFor).map((r) => r.sku)]) : new Set())}
+                    className="h-4 w-4 accent-indigo-700"
+                  />
+                </th>
+              )}
               <th className="px-4 py-2 font-medium">SKU</th>
               <th className="px-4 py-2 font-medium">Rug</th>
               <th className="px-4 py-2 text-right font-medium">Price</th>
@@ -180,9 +282,22 @@ export function BatchTable({ rows, platforms }: { rows: BatchRow[]; platforms: {
             {filtered.map((r) => (
               <tr
                 key={r.sku}
-                onClick={(e) => { if (!(e.target as HTMLElement).closest("a")) router.push(`/skus/${r.sku}`); }}
-                className="cursor-pointer transition-colors duration-150 hover:bg-zinc-50"
+                onClick={(e) => { if (!(e.target as HTMLElement).closest("a, input, label")) router.push(`/skus/${r.sku}`); }}
+                className={`cursor-pointer transition-colors duration-150 hover:bg-zinc-50 ${selected.has(r.sku) ? "bg-indigo-50/50" : ""}`}
               >
+                {extPlatforms.length > 0 && (
+                  <td className="py-2 pl-4 align-top">
+                    <input
+                      type="checkbox"
+                      aria-label={`Send ${r.sku}`}
+                      disabled={!readyFor(r)}
+                      title={readyFor(r) ? undefined : queuedHere.has(`${r.sku}:${sendTo}`) ? "Already sent to Chrome" : `Not ready for ${platforms.find((p) => p.key === sendTo)?.label}`}
+                      checked={selected.has(r.sku)}
+                      onChange={() => toggle(r.sku)}
+                      className="mt-1 h-4 w-4 accent-indigo-700 disabled:opacity-30"
+                    />
+                  </td>
+                )}
                 <td className="px-4 py-2 align-top">
                   <Link href={`/skus/${r.sku}`} className="font-medium text-indigo-700 hover:underline">{r.sku}</Link>
                   {r.group && <div className="text-xs text-zinc-500">{r.group}</div>}
@@ -210,7 +325,7 @@ export function BatchTable({ rows, platforms }: { rows: BatchRow[]; platforms: {
             ))}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={4 + shownPlatforms.length} className="px-4 py-10 text-center text-sm text-zinc-500">
+                <td colSpan={4 + shownPlatforms.length + (extPlatforms.length ? 1 : 0)} className="px-4 py-10 text-center text-sm text-zinc-500">
                   No SKUs match. <button type="button" className="text-indigo-700 hover:underline" onClick={() => { setStatus("all"); setQ(""); }}>Clear filters</button>
                 </td>
               </tr>

@@ -43,6 +43,7 @@ async function refresh() {
   $("runBtn").disabled = s.running || waiting.length >= s.maxOpen;
   $("runBtn").textContent = waiting.length >= s.maxOpen ? `Paused: ${waiting.length} tabs waiting for review` : "Run queue";
   $("maxOpen").value = s.maxOpen;
+  $("only").value = s.only || "";
   const { autoRun } = await chrome.storage.local.get("autoRun");
   $("autoRun").checked = !!autoRun;
 }
@@ -67,6 +68,7 @@ $("learnBtn").onclick = async () => {
   say(r.message, r.ok);
 };
 $("autoRun").onchange = (e) => send({ type: "RK_SETTINGS", autoRun: e.target.checked });
+$("only").onchange = (e) => send({ type: "RK_SETTINGS", only: e.target.value }).then(refresh);
 $("maxOpen").onchange = (e) => send({ type: "RK_SETTINGS", maxOpen: e.target.value }).then(refresh);
 $("unpairBtn").onclick = async () => {
   await send({ type: "RK_UNPAIR" });

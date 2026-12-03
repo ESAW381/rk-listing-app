@@ -218,4 +218,97 @@ describe("extension form filler", () => {
     const f = load(DIBS) as FillerApi & { firstdibsCreateStep: (l: unknown) => Promise<{ status: string }> };
     expect((await f.firstdibsCreateStep({ category: "Europe", country: "Spain", quantity: 1 })).status).toBe("no_create");
   });
+  // Chairish's real widget ("choicetree"): every choice sits in a tree, leaves have a checkbox, picks show as pills,
+  // and Styles/Materials/Colors stay disabled until a category is chosen.
+  const tree = (id: string, placeholder: string, items: (string | [string, string[]])[], disabled = true) => `
+    <div class="form-group js-form-group ${id}">
+      <label class="control-label">${id}</label>
+      <div class="controls">
+        <div class="autocomplete-input js-autocomplete-input choicetree">
+          <input class="autocomplete-placeholder js-autocomplete-placeholder" disabled>
+          <input id="${id}" class="form-control" type="text" placeholder="${placeholder}" ${disabled ? "disabled" : ""}>
+          <div class="menu js-menu"><ul class="menu-suggestion-list js-menu-suggestion-list"></ul><ul class="menu-tree-list js-menu-tree-list">
+          ${items.map((it) => typeof it === "string" ? leaf(it) : `<li class="menu-choice js-menu-choice"><div class="js-menu-choice-content menu-choice-content"><label class="boolean-input"><span class="checkbox-input"></span></label><span class="js-menu-choice-text">${it[0]}</span></div><div class="menu js-menu"><ul class="js-menu-tree-list">${it[1].map(leaf).join("")}</ul></div></li>`).join("")}
+          </ul></div>
+        </div>
+        <div class="pill-container js-pill-container"></div>
+      </div>
+    </div>`;
+  const leaf = (t: string) => `<li class="menu-choice js-menu-choice"><div class="js-menu-choice-content menu-choice-content"><label class="boolean-input js-boolean-input"><span class="checkbox-input"><input type="checkbox"><span class="choice-inner"></span></span></label><span class="js-menu-choice-text menu-choice-text">${t}</span></div></li>`;
+  function wireChairish() {
+    document.querySelectorAll(".js-form-group").forEach((g) => {
+      g.querySelectorAll("input[type=checkbox]").forEach((cb) => cb.addEventListener("change", () => {
+        const text = cb.closest(".js-menu-choice")!.querySelector(".js-menu-choice-text")!.textContent!;
+        const pills = g.querySelector(".js-pill-container")!;
+        if ((cb as HTMLInputElement).checked) pills.insertAdjacentHTML("beforeend", `<span class="pill">${text}</span>`);
+        if (g.classList.contains("id_categories")) document.querySelectorAll(".form-control[disabled]").forEach((i) => ((i as HTMLInputElement).disabled = false));
+      }));
+    });
+    // brands come from a server search: suggestions appear only after typing
+    const brand = document.getElementById("id_brands") as HTMLInputElement;
+    brand.addEventListener("input", () => {
+      const list = brand.closest(".js-form-group")!.querySelector(".js-menu-suggestion-list")!;
+      list.innerHTML = /^rug/i.test(brand.value) ? leaf("Rug & Kilim") + leaf("Rug Republic") : "";
+      list.querySelectorAll("input[type=checkbox]").forEach((cb) => cb.addEventListener("change", () => {
+        brand.closest(".js-form-group")!.querySelector(".js-pill-container")!.insertAdjacentHTML("beforeend", `<span class="pill">${cb.closest(".js-menu-choice")!.querySelector(".js-menu-choice-text")!.textContent}</span>`);
+      }));
+    });
+  }
+  const CHAIRISH_FORM = (categories: (string | [string, string[]])[]) => `
+    <input id="id_title" type="text">
+    ${tree("id_categories", "Select from list or start typing", categories, false)}
+    ${tree("id_brands", "Start typing", [])}
+    ${tree("id_styles", "Select from list or start typing, e.g. Mid-Century Modern", ["Traditional", "Turkish", "Persian", "Islamic"])}
+    ${tree("id_materials", "Select from list or start typing, e.g. Walnut", ["Cotton", "Silk", "Wool"])}
+    ${tree("id_primary_color_code", "Please select only one Dominant Color", [["Blue", ["Navy Blue", "Sky Blue"]], "Red"])}
+    ${tree("id_colors", "Please select up to three Accent Colors", [["White", ["Ivory", "Cream"]], "Gold", "Orange"])}
+    <select id="id_period_made"><option value="">Choose</option><option value="a">1940-1949</option><option value="b">1950-1959</option><option value="c">Mid-20th Century</option></select>
+    <input type="file" accept="image/*" multiple>`;
+  const chairishFields = [
+    { key: "title", label: "Title", value: "Vintage Persian Rug" },
+    { key: "category", label: "Category", value: "Area Rugs", pick: { options: [["Area Rugs", "Rugs"]], max: 1 } },
+    { key: "brand", label: "Brand", value: "Rug & Kilim", pick: { options: [["Rug & Kilim"]], max: 1, search: true } },
+    { key: "style", label: "Styles", value: "Persian, Traditional", pick: { options: [["Persian", "Islamic", "Traditional"], ["Traditional"]], max: 2 } },
+    { key: "materials", label: "Materials", value: "Wool, Cotton", pick: { options: [["Wool"], ["Cotton"]], max: 4 } },
+    { key: "dominantColor", label: "Dominant color", value: "Navy", pick: { options: [["Navy", "Navy Blue", "Ink Blue", "Blue"]], max: 1 } },
+    { key: "accentColors", label: "Accent colors", value: "Ivory, Rust", pick: { options: [["Ivory", "Cream", "White"], ["Rust", "Burnt Orange"]], max: 3 } },
+    { key: "period", label: "Period made", value: "1950s" },
+  ];
+  const pills = (id: string) => Array.from(document.getElementById(id)!.closest(".js-form-group")!.querySelectorAll(".pill")).map((p) => p.textContent);
+
+  it("Chairish pick-from-list fields: category first, then styles, materials, colors and brand from Chairish's own lists", async () => {
+    const f = load(CHAIRISH_FORM([["Rugs", ["Area Rugs", "Runners"]], "Throws"]));
+    wireChairish();
+    const res = await f.fillListing({ job: job("chairish"), listing: { priceOnRequest: false, price: 1600, photos, fields: chairishFields }, settings: { selectors: {}, autoSubmit: true } });
+    expect(pills("id_categories")).toEqual(["Area Rugs"]);
+    expect(pills("id_styles")).toEqual(["Persian", "Traditional"]);
+    expect(pills("id_materials")).toEqual(["Wool", "Cotton"]);
+    expect(pills("id_primary_color_code")).toEqual(["Navy Blue"]);
+    expect(pills("id_colors")).toEqual(["Ivory"]);
+    expect(pills("id_brands")).toEqual(["Rug & Kilim"]); // found by typing
+    expect((document.getElementById("id_brands") as HTMLInputElement).value).toBe(""); // no leftover search text
+    expect((document.getElementById("id_period_made") as HTMLSelectElement).value).toBe("b");
+    // a color Chairish doesn't have is reported, and nothing is published automatically
+    expect(res.status).toBe("filled");
+    expect(res.message).toMatch(/Accent colors \(no "Rust" in Chairish's list\)/);
+  }, 30000);
+
+  it("Chairish: when the rug category isn't in the list, the VA picks it and the rest fills in by itself", async () => {
+    const f = load(CHAIRISH_FORM([["Decor", ["Throws", "Textile Art"]]]));
+    wireChairish();
+    setTimeout(() => (document.querySelector("#id_categories")!.closest(".js-form-group")!.querySelectorAll("input[type=checkbox]")[1] as HTMLInputElement).click(), 2000);
+    const fields = chairishFields.filter((x) => ["title", "category", "style", "materials"].includes(x.key));
+    const res = await f.fillListing({ job: job("chairish"), listing: { priceOnRequest: false, price: 1600, photos, fields }, settings: { selectors: {}, autoSubmit: false } });
+    expect(pills("id_categories")).toEqual(["Textile Art"]);
+    expect(pills("id_styles")).toEqual(["Persian", "Traditional"]);
+    expect(pills("id_materials")).toEqual(["Wool", "Cotton"]);
+    expect(res.message).not.toMatch(/Category|locked/);
+  }, 30000);
+
+  it("a typeahead that only got typed text is reported, not counted as filled", async () => {
+    const f = load(`<label for="c">Color</label><input id="c" placeholder="Please select only one Dominant Color"><input type="file" accept="image/*" multiple>`);
+    const res = await f.fillListing({ job: job("1stdibs"), listing: { priceOnRequest: false, price: 1, photos, fields: [{ key: "color", label: "Color", value: "Red" }] }, settings: { selectors: {}, autoSubmit: false } });
+    expect(res.message).toMatch(/Pick from the list: Color/);
+    expect((document.getElementById("c") as HTMLInputElement).value).toBe("");
+  }, 20000);
 });

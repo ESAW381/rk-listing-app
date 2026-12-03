@@ -3,7 +3,7 @@ import { extMember, unauthorized } from "@/lib/ext/auth";
 import { claim, EXTENSION_PLATFORMS, finish } from "@/lib/jobs";
 import { getConnection } from "@/lib/connections";
 import { getOverrides, getSkuView } from "@/lib/repo";
-import { buildPack } from "@/lib/listing/builders";
+import { buildPack, type PackField } from "@/lib/listing/builders";
 import { effectivePrice } from "@/lib/listing/gate";
 import { platformPhotos } from "@/lib/photos";
 import { signLink } from "@/lib/secrets";
@@ -50,7 +50,7 @@ export async function POST(req: Request) {
       price,
       widthIn: view.rec.widthIn,
       lengthIn: view.rec.lengthIn,
-      fields: pack.fields.map((f) => ({ key: f.key, label: f.label, value: f.value })),
+      fields: pack.fields.map((f) => ({ key: f.key, label: f.label, value: f.value, pick: pickFor(f) })),
       // 1stDibs "Create Listing" step: category from country, one individual item
       category: job.platform === "1stdibs" ? firstdibsCategoryFor(view.rec.country, conn.meta.categoryMap ?? FIRSTDIBS_CATEGORY_BY_COUNTRY) : null,
       country: view.rec.country,
@@ -64,4 +64,12 @@ export async function POST(req: Request) {
       submitText: conn.meta.submitText ?? null,
     },
   });
+}
+
+/** A reviewer's edit wins over the built-in candidates: pick exactly the values they typed. */
+function pickFor(f: PackField) {
+  if (!f.pick) return undefined;
+  const firsts = f.pick.options.slice(0, f.pick.max).map((o) => o[0]).join(", ");
+  if (f.pick.options.length && f.value === firsts) return f.pick;
+  return { options: f.value.split(/\s*,\s*/).filter(Boolean).map((v) => [v]), max: f.pick.max, search: f.pick.search };
 }

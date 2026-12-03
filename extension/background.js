@@ -19,13 +19,14 @@ async function saveWaiting() {
 }
 
 async function cfg() {
-  const c = await chrome.storage.local.get(["appUrl", "token", "member", "autoRun", "maxOpen"]);
+  const c = await chrome.storage.local.get(["appUrl", "token", "member", "autoRun", "maxOpen", "only"]);
   return {
     appUrl: (c.appUrl || DEFAULT_APP).replace(/\/+$/, ""),
     token: c.token || "",
     member: c.member || "",
     autoRun: !!c.autoRun,
     maxOpen: Math.min(20, Math.max(1, Number(c.maxOpen) || DEFAULT_MAX_OPEN)),
+    only: c.only === "1stdibs" || c.only === "chairish" ? c.only : "", // run one marketplace at a time
   };
 }
 
@@ -91,7 +92,8 @@ async function runQueue() {
         full = true;
         break;
       }
-      const r = await api("/api/ext/claim", {});
+      const { only } = await cfg();
+      const r = await api("/api/ext/claim", only ? { platforms: [only] } : {});
       if (!r.ok) throw new Error(r.message || "The app refused the job.");
       if (!r.job) break;
       const outcome = await runJob(r, opened === 0 && !Object.keys(state.waiting).length);
@@ -231,7 +233,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     if (msg.type === "RK_RUN") return reply(await runQueue());
     if (msg.type === "RK_STATUS") {
-      const { member, token, maxOpen } = await cfg();
+      const { member, token, maxOpen, only } = await cfg();
       let queued = null;
       let error = null;
       if (token) {
@@ -242,7 +244,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         }
       }
       const waiting = Object.entries(state.waiting).map(([tabId, w]) => ({ tabId: Number(tabId), sku: w.job.sku, label: w.job.label, stage: w.stage || "review" }));
-      return reply({ paired: !!token, member, queued, running: state.running, waiting, maxOpen, error });
+      return reply({ paired: !!token, member, queued, running: state.running, waiting, maxOpen, only, error });
     }
     if (msg.type === "RK_PAIR") {
       const appUrl = (msg.appUrl || DEFAULT_APP).replace(/\/+$/, "");
@@ -257,6 +259,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return reply({ ok: true });
     }
     if (msg.type === "RK_SETTINGS") {
+      if ("only" in msg) await chrome.storage.local.set({ only: msg.only });
       if ("maxOpen" in msg) await chrome.storage.local.set({ maxOpen: Math.min(20, Math.max(1, Number(msg.maxOpen) || DEFAULT_MAX_OPEN)) });
       if ("autoRun" in msg) {
         await chrome.storage.local.set({ autoRun: !!msg.autoRun });

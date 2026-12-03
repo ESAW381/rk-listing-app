@@ -41,6 +41,15 @@
       sku: ["sku", "inventory number"],
     },
   };
+  // Exact fields on Chairish's form, from "Learn this form" on the real page. Selectors saved in the app still win.
+  const DEFAULT_SELECTORS = {
+    chairish: {
+      title: "#id_title", category: "#id_categories", description: "#id_description", brand: "#id_brands", style: "#id_styles",
+      materials: "#id_materials", dominantColor: "#id_primary_color_code", accentColors: "#id_colors", width: "#id_dimension_width",
+      depth: "#id_dimension_depth", height: "#id_dimension_height", period: "#id_period_made", year: "#id_year_made",
+      condition: "#id_condition_notes", price: "#id_price", sku: "#id_sku",
+    },
+  };
   const NUMERIC = new Set(["price", "width", "length", "depth", "height", "year"]);
 
   // ---------- finding fields ----------
@@ -75,8 +84,9 @@
 
   /** Field for a listing key: learned selector, then label words, then name/id/placeholder. */
   function findField(platform, key, selectors) {
-    if (selectors && selectors[key]) {
-      const el = document.querySelector(selectors[key]);
+    for (const sel of [selectors?.[key], DEFAULT_SELECTORS[platform]?.[key]]) {
+      if (!sel) continue;
+      const el = document.querySelector(sel);
       if (el) return el;
     }
     const words = (LABELS[platform] || {})[key];
@@ -132,7 +142,7 @@
     el.focus();
     if (el.tagName === "SELECT") {
       const want = norm(v);
-      const o = Array.from(el.options).find((x) => norm(x.text) === want || norm(x.value) === want) || Array.from(el.options).find((x) => norm(x.text).includes(want) || (want.includes(norm(x.text)) && norm(x.text).length > 2));
+      const o = Array.from(el.options).find((x) => norm(x.text) === want || norm(x.value) === want) || Array.from(el.options).find((x) => norm(x.text).includes(want) || (want.includes(norm(x.text)) && norm(x.text).length > 2)) || periodOption(el.options, v);
       if (!o) return false;
       el.value = o.value;
       el.dispatchEvent(new Event("change", { bubbles: true }));
@@ -145,11 +155,128 @@
     }
     setNative(el, v);
     // autocomplete inputs (category, color, material) want an option picked from their list
-    if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") || el.getAttribute("list")) {
-      if (!(await chooseOption(v.split(",")[0]))) return "typed";
+    const typeahead = /select from list|start typing|please select|type to search|search for/i.test(el.getAttribute("placeholder") || "");
+    if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") || el.getAttribute("list") || typeahead) {
+      if (!(await chooseOption(v.split(",")[0]))) {
+        if (typeahead) setNative(el, ""); // typed text alone isn't a value here; don't leave it looking filled
+        return "typed";
+      }
     }
     el.dispatchEvent(new Event("blur", { bubbles: true }));
     return true;
+  }
+
+  /** "1950s" → an option like "1950-1959", "1950s", "Mid-20th Century" or "20th Century". */
+  function periodOption(options, v) {
+    const m = String(v).match(/(\d{4})/);
+    if (!m) return null;
+    const year = Number(m[1]);
+    const list = Array.from(options);
+    const byRange = list.find((o) => {
+      const r = o.text.match(/(\d{4})\s*[-–]\s*(\d{4})/);
+      return r && Number(r[1]) <= year && year <= Number(r[2]);
+    });
+    if (byRange) return byRange;
+    const dec = list.find((o) => new RegExp(`\\b${Math.floor(year / 10) * 10}s\\b`).test(o.text));
+    if (dec) return dec;
+    const c = Math.floor((year - 1) / 100) + 1;
+    const ord = c === 21 ? "21st" : `${c}th`;
+    const part = year % 100 < 34 ? "early" : year % 100 < 67 ? "mid" : "late";
+    return list.find((o) => new RegExp(`^${part}[- ]${ord} century`, "i").test(o.text.trim())) || list.find((o) => new RegExp(`^${ord} century`, "i").test(o.text.trim())) || null;
+  }
+
+  // ---------- pick-from-list fields (Chairish's category / brand / styles / materials / colors) ----------
+
+  const canon = (s) => norm(s).replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+  const choiceGroup = (el) => el.closest(".js-form-group, .form-group, [role='group']") || el.parentElement;
+  const choiceBox = (item) => item.querySelector(":scope > .js-menu-choice-content input[type='checkbox']");
+  function ownText(item) {
+    const t = item.querySelector(":scope > .js-menu-choice-content .js-menu-choice-text");
+    return canon((t || item).textContent);
+  }
+  function choiceItems(group) {
+    // Chairish lists every choice in a tree (leaves have a checkbox); typed searches show suggestions
+    const tree = Array.from(group.querySelectorAll(".js-menu-choice")).filter((li) => choiceBox(li));
+    const opts = Array.from(group.querySelectorAll("[role='option'], .js-menu-suggestion-list li"));
+    return [...tree, ...opts];
+  }
+  const chosen = (group) => Array.from(group.querySelectorAll(".js-pill-container > *, [class*='pill' i]:not([class*='container' i]), [class*='chip' i]")).map((p) => canon(p.textContent));
+
+  async function clickChoice(item) {
+    const cb = choiceBox(item);
+    if (cb && cb.checked) return true;
+    const target = item.querySelector(":scope > .js-menu-choice-content label") || cb || item;
+    target.scrollIntoView?.({ block: "nearest" });
+    target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    target.click();
+    await sleep(250);
+    if (cb && !cb.checked) {
+      cb.click();
+      await sleep(250);
+    }
+    return cb ? cb.checked : true;
+  }
+
+  async function typeSlowly(el, text) {
+    el.focus();
+    setNative(el, "");
+    let v = "";
+    for (const ch of text) {
+      v += ch;
+      el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: ch }));
+      setNative(el, v);
+      el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: ch }));
+      await sleep(60);
+    }
+  }
+
+  /** Picks up to pick.max values; each value is a list of candidates, first one found on the page wins. */
+  async function pickChoices(el, pick) {
+    const group = choiceGroup(el);
+    for (let i = 0; i < 20 && el.disabled; i++) await sleep(250); // unlocks once a category is chosen
+    if (el.disabled) return { picked: [], missed: pick.options.map((o) => o[0]), locked: true };
+    el.scrollIntoView?.({ block: "center" });
+    el.focus();
+    el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    el.click();
+    await sleep(200);
+    const picked = [];
+    const missed = [];
+    for (const cands of pick.options) {
+      if (picked.length >= pick.max) break;
+      const already = cands.find((c) => chosen(group).includes(canon(c)));
+      if (already) {
+        picked.push(already);
+        continue;
+      }
+      let done = null;
+      for (const c of cands) {
+        const item = choiceItems(group).find((it) => ownText(it) === canon(c));
+        if (item && (await clickChoice(item))) {
+          done = c;
+          break;
+        }
+      }
+      // typing to search is slow; only needed when the full list isn't on the page (e.g. brands come from a server search)
+      const fullList = !pick.search && group.querySelector(".js-menu-choice");
+      if (!done && !fullList) {
+        for (const c of cands) {
+          await typeSlowly(el, c);
+          for (let i = 0; i < 12 && !done; i++) {
+            await sleep(250);
+            const item = choiceItems(group).find((it) => visible(it) && ownText(it) === canon(c));
+            if (item && (await clickChoice(item))) done = c;
+          }
+          if (done) break;
+        }
+      }
+      if (el.value) setNative(el, ""); // leftover search text
+      if (done) picked.push(done);
+      else missed.push(cands[0]);
+    }
+    el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+    el.blur();
+    return { picked, missed };
   }
 
   function clickByText(selector, re) {
@@ -337,11 +464,21 @@
     await sleep(800);
     for (const f of listing.fields) {
       if (!(LABELS[platform] || {})[f.key] && !(settings.selectors || {})[f.key]) continue; // not a form field (e.g. notes)
-      if (!String(f.value || "").trim()) continue;
+      if (!String(f.value || "").trim() && !f.pick?.options?.length) continue;
       if (f.key === "price" && listing.priceOnRequest) continue;
       const el = findField(platform, f.key, settings.selectors);
       if (!el) {
         missing.push(f.label);
+        continue;
+      }
+      if (f.pick) {
+        if (!f.pick.options.length) continue;
+        let p = await pickChoices(el, f.pick);
+        if (!p.picked.length && f.key === "category") p = await waitForCategory(el, job, f);
+        if (p.picked.length) filled.push(f.label);
+        if (p.missed.length)
+          typedOnly.push(p.locked ? `${f.label} (locked until the category is chosen)` : p.picked.length ? `${f.label} (no "${p.missed.join('", "')}" in Chairish's list)` : `${f.label} (wanted ${p.missed.join(", ")})`);
+        await sleep(150);
         continue;
       }
       const r = await setField(el, f.value, NUMERIC.has(f.key));
@@ -383,6 +520,22 @@
     return { status: "filled", message: summary };
   }
 
+  /** The category isn't in this account's list: the VA picks it; the dependent fields fill in once they unlock. */
+  async function waitForCategory(el, job, f) {
+    const group = choiceGroup(el);
+    banner(`SKU <b>${esc(job.sku)}</b>: pick the <b>Category</b> (wanted ${esc(f.pick.options[0].join(" / "))}). The other fields fill in by themselves once you do.`);
+    for (let i = 0; i < 600; i++) {
+      await sleep(500);
+      const got = chosen(group).filter(Boolean);
+      if (got.length) {
+        banner(`Category chosen. Filling the rest of SKU <b>${esc(job.sku)}</b>…`);
+        await sleep(800);
+        return { picked: got, missed: [] };
+      }
+    }
+    return { picked: [], missed: [f.pick.options[0][0]] };
+  }
+
   /** "Learn this form": describe every field (never its value) so exact selectors can be set in the app. */
   function learnForm() {
     const fields = Array.from(document.querySelectorAll("input, textarea, select, [contenteditable='true'], [role='combobox']"))
@@ -415,7 +568,7 @@
     ]);
   }
 
-  window.__RKFiller = { fillListing, learnForm, findField, labelTextFor, confirmBanner, firstdibsCreateStep, categoryQueries };
+  window.__RKFiller = { fillListing, learnForm, findField, labelTextFor, confirmBanner, firstdibsCreateStep, categoryQueries, pickChoices, periodOption };
 
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     chrome.runtime.onMessage.addListener((msg, _s, reply) => {
