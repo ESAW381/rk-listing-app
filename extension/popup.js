@@ -20,13 +20,18 @@ async function refresh() {
   for (const w of waiting) {
     const li = document.createElement("li");
     const label = document.createElement("span");
-    label.textContent = `${w.sku} · ${w.label}`;
+    label.textContent = `${w.sku} · ${w.label}${w.stage === "create" ? " · pick category" : ""}`;
     li.appendChild(label);
+    const main = w.stage === "create"
+      ? ["Continue filling", () => send({ type: "RK_RESUME", tabId: w.tabId }).then(refresh), true]
+      : null;
     for (const [text, fn, primary] of [
       ["Show", () => send({ type: "RK_FOCUS", tabId: w.tabId }), false],
-      ["Published", () => send({ type: "RK_DECISION", tabId: w.tabId, decision: "published", continue: true }).then(refresh), true],
+      ...(main ? [main] : []),
+      [w.stage === "create" ? null : "Published", () => send({ type: "RK_DECISION", tabId: w.tabId, decision: "published", continue: true }).then(refresh), true],
       ["Skip", () => send({ type: "RK_DECISION", tabId: w.tabId, decision: "skip", note: "Skipped from the extension popup", continue: true }).then(refresh), false],
     ]) {
+      if (!text) continue;
       const b = document.createElement("button");
       b.textContent = text;
       if (primary) b.className = "primary";

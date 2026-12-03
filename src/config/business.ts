@@ -63,3 +63,42 @@ export const ETSY_FALLBACK_TAGS = [
 export const TERMINOLOGY_REPLACEMENTS: Record<string, string> = {
   // e.g. "Persian": "<approved term>",
 };
+
+/**
+ * 1stDibs "Create Listing" step: the rug category comes from the rug's country (business rule set by Dijas, Dec 2026).
+ * Turkey, Belgium and Europe were added as the obvious matches; India and Uzbekistan are open questions, so the VA picks.
+ * Editable in Settings → 1stDibs; the saved list replaces this one.
+ */
+export const FIRSTDIBS_CATEGORY_BY_COUNTRY: Record<string, string> = {
+  Spain: "Europe",
+  Sweden: "Europe",
+  Persia: "Turkey",
+  France: "Europe",
+  Morocco: "Africa",
+  Portugal: "Europe",
+  Iran: "Turkey",
+  Afghanistan: "Turkish",
+  Netherlands: "Europe",
+  Germany: "Europe",
+  USA: "North America",
+  Turkey: "Turkey",
+  Belgium: "Europe",
+  Europe: "Europe",
+};
+
+export function firstdibsCategoryFor(country: string, map: Record<string, string> = FIRSTDIBS_CATEGORY_BY_COUNTRY): string | null {
+  const c = country.trim().toLowerCase();
+  const hit = Object.entries(map).find(([k]) => k.trim().toLowerCase() === c);
+  return hit ? hit[1] : null;
+}
+
+/** "Spain = Europe" / "Spain, Europe" lines ⇄ map, for the Settings textarea. */
+export function parseCategoryMap(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*([^=,\t]+?)\s*[=,\t]\s*(.+?)\s*$/);
+    if (m) out[m[1]] = m[2];
+  }
+  return out;
+}
+export const formatCategoryMap = (m: Record<string, string>) => Object.entries(m).map(([k, v]) => `${k} = ${v}`).join("\n");

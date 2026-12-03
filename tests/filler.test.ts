@@ -156,4 +156,66 @@ describe("extension form filler", () => {
     expect(JSON.stringify(map)).not.toContain("secret draft text");
     expect(map.buttons).toContain("publish");
   });
+  it("1stDibs Create Listing box: category from the country, quantity 1, individual item, then Continue", async () => {
+    const f = load(`
+      <div role="dialog">
+        <h2>Create Listing</h2>
+        <div><div>Category</div><input id="cat" placeholder="Type to search category"></div>
+        <ul id="results"></ul>
+        <div><div>Quantity Available</div><input id="qty" value="3"></div>
+        <label><input type="checkbox" id="unl" checked> Unlimited Quantity</label>
+        <div><div>Sell as</div><button type="button" id="sell">A set</button></div>
+        <ul id="sellopts" hidden><li role="option">An individual item</li><li role="option">A set</li></ul>
+        <button type="button" id="cont" disabled>Continue</button>
+      </div>`) as FillerApi & { firstdibsCreateStep: (l: unknown) => Promise<{ status: string; category?: string; notes: string[] }>; categoryQueries: (t: string) => string[] };
+    expect(f.categoryQueries("Europe")).toEqual(["European", "Europe"]);
+    expect(f.categoryQueries("North America")).toEqual(["North American", "North America"]);
+    expect(f.categoryQueries("Turkish")).toEqual(["Turkish", "Turkey"]);
+    const cat = document.getElementById("cat") as HTMLInputElement;
+    const results = document.getElementById("results")!;
+    cat.addEventListener("input", () => {
+      const q = cat.value.toLowerCase();
+      results.innerHTML = "";
+      if (q.length < 3) return;
+      for (const t of ["European Rugs", "European Tapestries", "Turkish Rugs"]) if (t.toLowerCase().includes(q)) {
+        const li = document.createElement("li");
+        li.setAttribute("role", "option");
+        li.textContent = t;
+        li.onclick = () => { cat.value = t; results.innerHTML = ""; (document.getElementById("cont") as HTMLButtonElement).disabled = false; };
+        results.appendChild(li);
+      }
+    });
+    const sell = document.getElementById("sell")!;
+    sell.onclick = () => { document.getElementById("sellopts")!.hidden = false; };
+    document.querySelectorAll("#sellopts li").forEach((li) => (li as HTMLElement).addEventListener("click", () => { sell.textContent = li.textContent; document.getElementById("sellopts")!.hidden = true; }));
+    // jsdom: honour the hidden attribute for visibility
+    Object.defineProperty(HTMLElement.prototype, "offsetParent", { configurable: true, get() { return this.closest("[hidden]") ? null : this.parentNode; } });
+    const cont = vi.fn();
+    document.getElementById("cont")!.addEventListener("click", cont);
+
+    const res = await f.firstdibsCreateStep({ category: "Europe", country: "Spain", quantity: 1 });
+    expect(res.status).toBe("create_done");
+    expect(res.category).toBe("european rugs");
+    expect(cat.value).toBe("European Rugs"); // not "European Tapestries"
+    expect((document.getElementById("qty") as HTMLInputElement).value).toBe("1");
+    expect((document.getElementById("unl") as HTMLInputElement).checked).toBe(false);
+    expect(sell.textContent).toBe("An individual item");
+    expect(cont).toHaveBeenCalledTimes(1);
+  }, 20000);
+
+  it("1stDibs Create Listing box: a country with no rule is left for the VA, Continue is not pressed", async () => {
+    const f = load(`<div><input placeholder="Search category"></div><button type="button">Continue</button>`) as FillerApi & { firstdibsCreateStep: (l: unknown) => Promise<{ status: string; notes: string[] }> };
+    const cont = vi.fn();
+    document.querySelector("button")!.addEventListener("click", cont);
+    const res = await f.firstdibsCreateStep({ category: null, country: "India", quantity: 1 });
+    expect(res.status).toBe("create_needs_va");
+    expect(res.notes[0]).toMatch(/no rule for India/);
+    expect(cont).not.toHaveBeenCalled();
+    expect(document.getElementById("__rk_banner")?.textContent).toMatch(/pick the category/);
+  });
+
+  it("1stDibs: no Create Listing box on the page means straight to the form", async () => {
+    const f = load(DIBS) as FillerApi & { firstdibsCreateStep: (l: unknown) => Promise<{ status: string }> };
+    expect((await f.firstdibsCreateStep({ category: "Europe", country: "Spain", quantity: 1 })).status).toBe("no_create");
+  });
 });

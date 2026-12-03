@@ -20,7 +20,6 @@
       period: ["period", "date of manufacture", "creation date", "date"],
       materials: ["materials and techniques", "materials", "material"],
       color: ["color", "colour"],
-      mainCategory: ["category"],
       sku: ["reference number", "dealer reference", "inventory number", "sku", "item number"],
     },
     chairish: {
@@ -209,6 +208,99 @@
     }
   }
 
+  // ---------- 1stDibs "Create Listing" box ----------
+
+  // "Europe" → European, "Africa" → African, "North America" → North American, "Turkey"/"Turkish" → Turkish
+  function categoryQueries(term) {
+    const t = String(term || "").trim();
+    if (/^turk/i.test(t)) return ["Turkish", "Turkey"];
+    const out = [];
+    if (/e$/i.test(t)) out.push(t + "an");
+    else if (/a$/i.test(t)) out.push(t + "n");
+    out.push(t);
+    return [...new Set(out)];
+  }
+
+  async function pickCategory(input, term) {
+    for (const q of categoryQueries(term)) {
+      setNative(input, "");
+      await sleep(150);
+      input.focus();
+      setNative(input, q);
+      input.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: q.slice(-1) }));
+      const want = q.toLowerCase();
+      for (let i = 0; i < 20; i++) {
+        await sleep(250);
+        const opts = Array.from(document.querySelectorAll("[role='option'], [role='listbox'] *, li, button, a, [class*='option' i], [class*='result' i], [class*='suggest' i]"))
+          .filter((o) => o !== input && visible(o) && o.textContent.length < 140 && !o.querySelector("input"))
+          .filter((o) => { const t = norm(o.textContent); return t.includes(want) && /rug|carpet/.test(t); });
+        if (opts.length) {
+          // the most specific match: shortest text, e.g. "European Rugs" over a long breadcrumb
+          const o = opts.sort((a, b) => a.textContent.length - b.textContent.length)[0];
+          o.scrollIntoView?.({ block: "center" });
+          o.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+          o.click();
+          await sleep(400);
+          return norm(o.textContent);
+        }
+      }
+    }
+    return null;
+  }
+
+  function controlByLabel(re) {
+    return controls().find((el) => re.test(labelTextFor(el))) || null;
+  }
+
+  /** Step 1 of a 1stDibs listing. Never publishes anything: Continue only opens the full form. */
+  async function firstdibsCreateStep(listing) {
+    const search = Array.from(document.querySelectorAll("input")).find((i) => visible(i) && /search category/i.test(i.getAttribute("placeholder") || ""));
+    if (!search) return { status: "no_create" };
+    const notes = [];
+    let picked = null;
+    if (listing.category) {
+      picked = await pickCategory(search, listing.category);
+      if (!picked) notes.push(`Category (${listing.country} → ${listing.category}: no matching rug category found)`);
+    } else notes.push(`Category (no rule for ${listing.country})`);
+
+    const unlimited = Array.from(document.querySelectorAll("input[type='checkbox']")).find((c) => /unlimited quantity/.test(labelTextFor(c)));
+    if (unlimited && unlimited.checked) unlimited.click();
+    const qty = controlByLabel(/quantity available/);
+    if (qty && qty.value !== String(listing.quantity || 1)) setNative(qty, String(listing.quantity || 1));
+
+    // "Sell as": keep / choose "An individual item"
+    const sellSelect = controlByLabel(/sell as/);
+    if (sellSelect && sellSelect.tagName === "SELECT") await setField(sellSelect, "An individual item");
+    else {
+      const shown = Array.from(document.querySelectorAll("button, [role='button'], [role='combobox'], div, span")).find((n) => visible(n) && n.children.length <= 2 && /^an? (individual item|set|lot)/.test(norm(n.textContent)));
+      if (shown && !/individual item/.test(norm(shown.textContent))) {
+        shown.click();
+        await sleep(300);
+        clickByText("[role='option'], li, button, div", /^an individual item$/);
+      }
+    }
+
+    if (!picked) {
+      banner(`1stDibs: pick the category${listing.category ? ` (${esc(listing.country)} → ${esc(listing.category)})` : ` for ${esc(listing.country)}`} in the box and press <b>Continue</b>. The rest fills in by itself; if it doesn't, press:`, [
+        { label: "Continue filling", primary: true, onClick: () => chrome.runtime.sendMessage({ type: "RK_RESUME" }).then(() => banner("Filling the rest of the form…")) },
+      ]);
+      return { status: "create_needs_va", notes };
+    }
+    // wait for Continue to switch on, press it
+    for (let i = 0; i < 20; i++) {
+      const btn = Array.from(document.querySelectorAll("button, [role='button'], input[type='submit']")).find((b) => visible(b) && /^continue$/.test(norm(b.textContent || b.value)));
+      if (btn && !btn.disabled && btn.getAttribute("aria-disabled") !== "true") {
+        btn.click();
+        return { status: "create_done", notes, category: picked };
+      }
+      await sleep(250);
+    }
+    banner(`1stDibs: the box is filled (category: ${esc(picked)}) but Continue didn't switch on. Check it and press <b>Continue</b>. The rest fills in by itself; if it doesn't, press:`, [
+      { label: "Continue filling", primary: true, onClick: () => chrome.runtime.sendMessage({ type: "RK_RESUME" }).then(() => banner("Filling the rest of the form…")) },
+    ]);
+    return { status: "create_needs_va", notes };
+  }
+
   // ---------- banner ----------
 
   function banner(html, actions) {
@@ -236,10 +328,10 @@
 
   // ---------- main ----------
 
-  async function fillListing({ job, listing, settings }) {
+  async function fillListing({ job, listing, settings, notes }) {
     const platform = job.platform;
     const filled = [];
-    const missing = [];
+    const missing = [...(notes || [])];
     const typedOnly = [];
     banner(`Filling SKU <b>${esc(job.sku)}</b> for ${esc(job.label)}…`);
     await sleep(800);
@@ -323,12 +415,16 @@
     ]);
   }
 
-  window.__RKFiller = { fillListing, learnForm, findField, labelTextFor, confirmBanner };
+  window.__RKFiller = { fillListing, learnForm, findField, labelTextFor, confirmBanner, firstdibsCreateStep, categoryQueries };
 
   if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     chrome.runtime.onMessage.addListener((msg, _s, reply) => {
       if (msg.type === "RK_FILL") {
         fillListing(msg).then(reply, (e) => reply({ status: "error", message: e.message }));
+        return true;
+      }
+      if (msg.type === "RK_CREATE") {
+        firstdibsCreateStep(msg.listing).then(reply, (e) => reply({ status: "error", message: e.message }));
         return true;
       }
       if (msg.type === "RK_CONFIRM") {

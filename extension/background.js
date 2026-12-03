@@ -123,7 +123,45 @@ async function runJob({ job, listing, settings }, foreground) {
     await waitForTab(tab.id);
     await new Promise((r) => setTimeout(r, 1500)); // let app-like seller pages render
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["filler.js"] });
-    const res = await chrome.tabs.sendMessage(tab.id, { type: "RK_FILL", job, listing, settings });
+    let notes = [];
+    if (job.platform === "1stdibs") {
+      const c = await chrome.tabs.sendMessage(tab.id, { type: "RK_CREATE", listing });
+      if (c?.status === "error") throw new Error(c.message);
+      if (c?.status === "create_needs_va") {
+        // the VA picks the category and presses Continue; "Continue filling" in the banner resumes (RK_RESUME)
+        state.waiting[tab.id] = { job, listing, settings, stage: "create", notes: c.notes, formUrl: (await chrome.tabs.get(tab.id)).url };
+        await saveWaiting();
+        await report(job.id, "needs_review", { message: `Waiting for the VA in 1stDibs' Create Listing box: ${c.notes.join("; ")}` });
+        return "waiting";
+      }
+      if (c?.status === "create_done") {
+        notes = c.notes || [];
+        await afterContinue(tab.id);
+      }
+    }
+    return await fillForm(tab.id, job, listing, settings, notes);
+  } catch (e) {
+    await report(job.id, "failed", { message: e.message });
+    return "failed";
+  }
+}
+
+/** Continue may keep the page (modal closes) or load a new one; either way wait until the form is there. */
+async function afterContinue(tabId) {
+  await new Promise((r) => setTimeout(r, 2500));
+  for (let i = 0; i < 40; i++) {
+    const t = await chrome.tabs.get(tabId);
+    if (t.status === "complete") break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  await new Promise((r) => setTimeout(r, 1500));
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["filler.js"] }); // no-op if the page stayed
+}
+
+async function fillForm(tabId, job, listing, settings, notes) {
+  const tab = { id: tabId };
+  try {
+    const res = await chrome.tabs.sendMessage(tab.id, { type: "RK_FILL", job, listing, settings, notes });
     if (!res || res.status === "error") {
       await report(job.id, "failed", { message: res?.message || "The form could not be filled." });
       return "failed";
@@ -134,7 +172,7 @@ async function runJob({ job, listing, settings }, foreground) {
       return "published";
     }
     const now = await chrome.tabs.get(tab.id);
-    state.waiting[tab.id] = { job, formUrl: now.url };
+    state.waiting[tab.id] = { job, formUrl: now.url, stage: "review" };
     await saveWaiting();
     await report(job.id, "needs_review", { message: res.message });
     return "waiting";
@@ -178,6 +216,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       if (ok && (autoRun || msg.continue)) runQueue(); // refill the freed slot
       return;
     }
+    if (msg.type === "RK_RESUME") {
+      const ok = await resumeAfterCreate(sender.tab?.id ?? msg.tabId, reply);
+      if (!ok) reply({ ok: false });
+      return;
+    }
     if (msg.type === "RK_FOCUS") {
       const t = await chrome.tabs.get(Number(msg.tabId)).catch(() => null);
       if (t) {
@@ -198,7 +241,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           error = e.message;
         }
       }
-      const waiting = Object.entries(state.waiting).map(([tabId, w]) => ({ tabId: Number(tabId), sku: w.job.sku, label: w.job.label }));
+      const waiting = Object.entries(state.waiting).map(([tabId, w]) => ({ tabId: Number(tabId), sku: w.job.sku, label: w.job.label, stage: w.stage || "review" }));
       return reply({ paired: !!token, member, queued, running: state.running, waiting, maxOpen, error });
     }
     if (msg.type === "RK_PAIR") {
@@ -235,10 +278,25 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 // the VA pressed the site's own Publish and the page moved on: ask again on the new page whether it worked
+/** The VA finished 1stDibs' Create Listing box: fill the full form that follows. */
+async function resumeAfterCreate(tabId, reply) {
+  const w = state.waiting[tabId];
+  if (!w || w.stage !== "create") return false;
+  delete state.waiting[tabId];
+  await saveWaiting();
+  reply?.({ ok: true });
+  await afterContinue(tabId);
+  const outcome = await fillForm(tabId, w.job, w.listing, w.settings, (w.notes || []).filter((n) => !/^Category/.test(n)));
+  if (outcome !== "waiting") runQueue();
+  return true;
+}
+
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   await restored;
   const w = state.waiting[tabId];
-  if (!w || info.status !== "complete" || tab.url === w.formUrl) return;
+  // the VA picked the category and pressed Continue, and the site loaded the full form: carry on filling
+  if (w?.stage === "create" && info.status === "complete" && tab.url !== w.formUrl) return void resumeAfterCreate(tabId);
+  if (!w || w.stage !== "review" || info.status !== "complete" || tab.url === w.formUrl) return;
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ["filler.js"] });
     await chrome.tabs.sendMessage(tabId, { type: "RK_CONFIRM", job: w.job });

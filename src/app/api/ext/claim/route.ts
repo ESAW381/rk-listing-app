@@ -7,7 +7,7 @@ import { buildPack } from "@/lib/listing/builders";
 import { effectivePrice } from "@/lib/listing/gate";
 import { platformPhotos } from "@/lib/photos";
 import { signLink } from "@/lib/secrets";
-import { PLATFORM_INFO, type Platform } from "@/config/business";
+import { FIRSTDIBS_CATEGORY_BY_COUNTRY, firstdibsCategoryFor, PLATFORM_INFO, type Platform } from "@/config/business";
 
 /** The extension asks for its next job and gets everything needed to fill the form. */
 export async function POST(req: Request) {
@@ -51,6 +51,10 @@ export async function POST(req: Request) {
       widthIn: view.rec.widthIn,
       lengthIn: view.rec.lengthIn,
       fields: pack.fields.map((f) => ({ key: f.key, label: f.label, value: f.value })),
+      // 1stDibs "Create Listing" step: category from country, one individual item
+      category: job.platform === "1stdibs" ? firstdibsCategoryFor(view.rec.country, conn.meta.categoryMap ?? FIRSTDIBS_CATEGORY_BY_COUNTRY) : null,
+      country: view.rec.country,
+      quantity: 1,
       photos,
     },
     settings: {

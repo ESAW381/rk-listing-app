@@ -1,5 +1,5 @@
 import type { Platform } from "@/config/business";
-import { PLATFORM_INFO } from "@/config/business";
+import { FIRSTDIBS_CATEGORY_BY_COUNTRY, firstdibsCategoryFor, PLATFORM_INFO } from "@/config/business";
 import type { SkuRecord } from "../doc/normalize";
 import type { ListingPack } from "../listing/builders";
 import { countryIso } from "./amazon";
@@ -87,7 +87,11 @@ export function requirements(platform: Platform, rec: SkuRecord, pack: ListingPa
         { label: "Materials", ok: has("materials") },
         { label: "Place of origin", ok: has("origin") },
         { label: "Date of manufacture / period", ok: has("period") },
-        { label: "Category", ok: has("mainCategory") },
+        (() => {
+          const cat = firstdibsCategoryFor(rec.country, (settings.categoryMap as Record<string, string> | undefined) ?? FIRSTDIBS_CATEGORY_BY_COUNTRY);
+          return { label: "Category (from country)", ok: Boolean(cat), detail: cat ? `${rec.country} → ${cat}` : `no rule for ${rec.country}: add it in Settings → 1stDibs, or the VA picks` };
+        })(),
+        { label: "Quantity / sell as", ok: true, detail: "1 · an individual item" },
         photos,
       ];
     case "chairish":

@@ -14,6 +14,7 @@ import {
   type ConnResult,
   type EtsyOptions,
 } from "@/app/connection-actions";
+import { FIRSTDIBS_CATEGORY_BY_COUNTRY, formatCategoryMap } from "@/config/business";
 
 export type ConnSummary = {
   source: "env" | "settings" | null;
@@ -303,6 +304,19 @@ function ManualCard({ platform, label, s, note, learned }: { platform: "1stdibs"
             <span className="block text-xs text-zinc-500">Off: the extension fills the form and attaches photos, the VA checks and presses Publish (recommended until a few listings came out right). On: it presses Publish itself when every field was found.</span>
           </span>
         </label>
+        {platform === "1stdibs" && (
+          <label className="block text-sm">
+            <span className="text-zinc-700">Category by country (one per line: Country = category to search)</span>
+            <textarea
+              name="categoryMap"
+              rows={8}
+              defaultValue={formatCategoryMap((s.meta.categoryMap as Record<string, string> | undefined) ?? FIRSTDIBS_CATEGORY_BY_COUNTRY)}
+              className="input mt-1 w-full font-mono text-xs"
+              spellCheck={false}
+            />
+            <span className="mt-1 block text-xs text-zinc-500">Used in 1stDibs&apos; first &ldquo;Create Listing&rdquo; box. The extension types it, picks the matching rug category, keeps quantity 1 and &ldquo;An individual item&rdquo;, then presses Continue. Countries not listed are left for the VA.</span>
+          </label>
+        )}
         <Field name="submitText" label="Publish button text (optional)" defaultValue={String(s.meta.submitText ?? "")} placeholder="e.g. Submit for review" hint="Only if the extension can't find the button by itself." />
       </ConnForm>
       <p className="text-xs text-zinc-500">

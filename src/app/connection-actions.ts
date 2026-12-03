@@ -5,6 +5,7 @@ import { requireMember } from "@/lib/session";
 import { canManageConnections } from "@/lib/auth";
 import { deleteConnection, getConnection, saveConnection, type ConnPlatform } from "@/lib/connections";
 import { logEvent, setAppState } from "@/lib/repo";
+import { parseCategoryMap } from "@/config/business";
 import { signExtToken } from "@/lib/secrets";
 import { etsyClient, rugCategories } from "@/lib/platforms/etsy";
 import { lwaToken, searchProductTypes, US_MARKETPLACE } from "@/lib/platforms/amazon";
@@ -141,7 +142,12 @@ export async function saveManualAction(platform: "1stdibs" | "chairish", form: F
   if (url && !new RegExp(`^https://([a-z0-9-]+\\.)*${site}\\.com/`, "i").test(url))
     return { ok: false, message: `That's not a ${platform === "1stdibs" ? "1stDibs" : "Chairish"} address. Start a new listing on ${platform === "1stdibs" ? "1stdibs.com" : "chairish.com"} and copy the address from that tab.` };
   await saveConnection(platform, me, {
-    meta: { newListingUrl: url || undefined, autoSubmit: form.get("autoSubmit") === "on", submitText: str(form, "submitText") || undefined },
+    meta: {
+      newListingUrl: url || undefined,
+      autoSubmit: form.get("autoSubmit") === "on",
+      submitText: str(form, "submitText") || undefined,
+      ...(platform === "1stdibs" && form.has("categoryMap") ? { categoryMap: parseCategoryMap(String(form.get("categoryMap"))) } : {}),
+    },
   });
   return done("Saved.");
 }

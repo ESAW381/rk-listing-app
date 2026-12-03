@@ -31,6 +31,8 @@ export type ManualMeta = {
   selectors?: Record<string, string>;
   /** text of the button that publishes, e.g. "Submit for review" */
   submitText?: string;
+  /** 1stDibs: rug category to search for, by country of origin */
+  categoryMap?: Record<string, string>;
 };
 
 type Shapes = {
