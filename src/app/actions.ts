@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { PLATFORMS, type Platform } from "@/config/business";
-import { SESSION_COOKIE, canApprovePrices, checkPassword, signSession, teamMembers } from "@/lib/auth";
+import { SESSION_COOKIE, canApprovePrices, canManageConnections, checkPassword, signSession, teamMembers } from "@/lib/auth";
 import { requireMember } from "@/lib/session";
 import { parseDocx, type ParsedDoc } from "@/lib/doc/parse";
 import { z } from "zod";
@@ -54,6 +54,7 @@ export async function importDocAction(_: ActionResult | null, form: FormData): P
   const file = form.get("doc");
   let bytes: Buffer;
   let name: string;
+  let driveId: string | undefined;
   if (link) {
     const id = driveIdFromLink(link);
     if (!id) return { ok: false, message: "That doesn't look like a Google Drive or Docs link." };
@@ -61,6 +62,7 @@ export async function importDocAction(_: ActionResult | null, form: FormData): P
       const got = await (await getDrive()).fetchDocx!(id);
       bytes = got.data;
       name = got.name;
+      driveId = id;
     } catch (e) {
       return { ok: false, message: `Couldn't fetch the doc from Drive: ${(e as Error).message}. Is the doc inside a folder the Drive bridge is allowed to read?` };
     }
@@ -77,12 +79,12 @@ export async function importDocAction(_: ActionResult | null, form: FormData): P
   } catch (e) {
     return { ok: false, message: `Couldn't read that file: ${(e as Error).message}` };
   }
-  return finishImport(doc, name, me);
+  return finishImport(doc, name, me, driveId);
 }
 
-async function finishImport(doc: ParsedDoc, name: string, me: string): Promise<ActionResult> {
+async function finishImport(doc: ParsedDoc, name: string, me: string, driveId?: string): Promise<ActionResult> {
   if (!doc.skus.length) return { ok: false, message: "No SKUs found. Is this a batch doc?" };
-  const s = await repo.importDoc(doc, name, me);
+  const s = await repo.importDoc(doc, name, me, { driveId });
 
   // Try to attach photos straight away; failures here don't undo the import.
   let photoNote = "";
@@ -133,6 +135,18 @@ export async function importParsedAction(payload: unknown): Promise<ActionResult
     })),
   };
   return finishImport(doc, p.fileName, me);
+}
+
+export async function removeBatchAction(id: number): Promise<ActionResult> {
+  const me = await requireMember();
+  if (!canManageConnections(me)) return { ok: false, message: "Only admins can remove batches." };
+  try {
+    const r = await repo.removeBatch(id, me);
+    revalidatePath("/", "layout");
+    return { ok: true, message: `Removed "${r.header}" and its ${r.skus} SKUs.` };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
 }
 
 export async function refreshDriveAction(): Promise<ActionResult> {

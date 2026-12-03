@@ -4,9 +4,13 @@ import { getBatch } from "@/lib/repo";
 import { PLATFORMS, PLATFORM_INFO } from "@/config/business";
 import { BatchTable } from "@/components/BatchTable";
 import { UploadAll } from "@/components/UploadAll";
+import { BatchActions } from "@/components/BatchActions";
+import { requireMember } from "@/lib/session";
+import { canManageConnections } from "@/lib/auth";
 
 export default async function BatchPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const me = await requireMember();
   const data = await getBatch(Number(id));
   if (!data) notFound();
   const { batch, views } = data;
@@ -20,6 +24,14 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
           {views.length} SKUs{batch.photo_count ? ` · ${batch.photo_count} photographed in this shoot` : ""} · from {batch.source_file}
         </p>
       </div>
+
+      <BatchActions
+        batchId={Number(batch.id)}
+        skuCount={views.length}
+        driveLinked={!!batch.source_drive_id}
+        checkedAt={batch.checked_at ? new Date(batch.checked_at).toISOString() : null}
+        canRemove={canManageConnections(me)}
+      />
 
       <UploadAll scope="batch" skus={views.map((v) => v.rec.sku)} />
 

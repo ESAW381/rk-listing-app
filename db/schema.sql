@@ -140,3 +140,7 @@ create table if not exists upload_jobs (
 );
 create unique index if not exists upload_jobs_one_active on upload_jobs (sku, platform) where status in ('queued','running','needs_review');
 create index if not exists upload_jobs_queue on upload_jobs (runner, status, id);
+
+-- Batch docs imported by Drive link remember the file, so "Refresh data" can re-check it for edits.
+alter table batches add column if not exists source_drive_id text;
+alter table batches add column if not exists checked_at timestamptz;

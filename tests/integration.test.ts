@@ -294,3 +294,69 @@ describe.skipIf(!run)("database flow", () => {
     });
   });
 });
+
+describe.skipIf(!run)("batch refresh and removal", () => {
+  const DOC_LINK = "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit";
+  let fetched = 0;
+  const withDoc: DriveApi = { ...drive, async fetchDocx() { fetched++; return { name: "batch.docx", data: fs.readFileSync(fixture) }; } };
+  let batchId = 0;
+
+  beforeAll(async () => {
+    process.env.DRIVE_MASTER_FOLDER_ID = "master";
+    const db = sql();
+    await db`truncate batches, skus, drive_index, sku_media, price_approvals, flag_resolutions, platform_status, overrides, events, app_state, connections, upload_jobs restart identity cascade`;
+    await repo.importDoc(await parseDocx(fs.readFileSync(fixture)), "batch.docx", "Sajid"); // uploaded file: no Drive link
+    batchId = Number((await repo.listBatches()).find((b) => b.sku_count === 13)!.id);
+  });
+
+  it("an uploaded-file batch asks for the Drive link; with it, an unedited doc reports no edits and photos are checked", async () => {
+    const { refreshBatch } = await import("@/lib/batch-refresh");
+    const a = await refreshBatch(batchId, "Sajid", undefined, withDoc);
+    expect(a.doc.status).toBe("no_link");
+    expect(fetched).toBe(0);
+    expect(a.photos.updated.sort()).toEqual(["36518", "38190"]); // first time their photos were found
+
+    const b = await refreshBatch(batchId, "Sajid", DOC_LINK, withDoc);
+    expect(b.doc).toMatchObject({ status: "unchanged", changed: [], added: [], missing: [] });
+    expect(b.photos.updated).toEqual([]); // nothing new in Drive
+    const [row] = await sql()`select source_drive_id, checked_at from batches where id = ${batchId}`;
+    expect(row.source_drive_id).toBe("1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789");
+    expect(row.checked_at).not.toBeNull();
+  });
+
+  it("an edit in the Drive doc is reported by SKU and field, and pulled into the app", async () => {
+    const { refreshBatch } = await import("@/lib/batch-refresh");
+    const db = sql();
+    const [s] = await db`select sku, record from skus where batch_id = ${batchId} order by doc_index offset 2 limit 1`;
+    const key = Object.keys((s.record as { fields: Record<string, string> }).fields)[0];
+    const original = (s.record as { fields: Record<string, string> }).fields[key];
+    // the app holds an older version of that field than the doc now has
+    await db`update skus set record = jsonb_set(record, ${["fields", key]}::text[], to_jsonb(${"older text"}::text)) where sku = ${s.sku}`;
+    const [gone] = await db`select sku from skus where batch_id = ${batchId} order by doc_index desc limit 1`;
+    await db`delete from skus where sku = ${gone.sku}`; // a SKU added to the doc after the import
+
+    const r = await refreshBatch(batchId, "Sajid", undefined, withDoc); // uses the saved link
+    expect(r.doc.status).toBe("changed");
+    expect(r.doc.changed).toEqual([{ sku: s.sku, fields: [key] }]);
+    expect(r.doc.added).toEqual([gone.sku]);
+    const [after] = await db`select record from skus where sku = ${s.sku}`;
+    expect((after.record as { fields: Record<string, string> }).fields[key]).toBe(original);
+    expect((await db`select batch_id from skus where sku = ${gone.sku}`)[0].batch_id).toBe(String(batchId));
+  });
+
+  it("removing a batch waits for open uploads, then clears its SKUs but keeps upload history", async () => {
+    const db = sql();
+    const skus = (await db`select sku from skus where batch_id = ${batchId}`).map((r) => String(r.sku));
+    await db`insert into upload_jobs (sku, platform, runner, status, created_by) values (${skus[0]}, '1stdibs', 'extension', 'needs_review', 'Sajid')`;
+    await expect(repo.removeBatch(batchId, "Sajid")).rejects.toThrow(/in progress/);
+    await db`update upload_jobs set status = 'queued'`;
+    const r = await repo.removeBatch(batchId, "Sajid");
+    expect(r.skus).toBe(13);
+    expect(await db`select 1 from skus where sku in ${db(skus)}`).toHaveLength(0);
+    expect(await db`select 1 from upload_jobs`).toHaveLength(0);
+    expect(await db`select 1 from sku_media where sku = '36518'`).toHaveLength(0);
+    expect((await db`select status from platform_status where sku = '36518' and platform = '1stdibs'`)[0].status).toBe("uploaded");
+    expect(await repo.listBatches()).toHaveLength(2);
+    expect((await db`select action from events order by id desc limit 1`)[0].action).toBe("batch_removed");
+  });
+});

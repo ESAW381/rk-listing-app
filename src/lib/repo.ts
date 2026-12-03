@@ -14,7 +14,8 @@ export async function logEvent(actor: string, action: string, sku: string | null
 
 export type ImportSummary = { batches: number; skus: number; created: number; updated: number; warnings: string[] };
 
-export async function importDoc(doc: ParsedDoc, fileName: string, actor: string): Promise<ImportSummary> {
+export async function importDoc(doc: ParsedDoc, fileName: string, actor: string, opts: { driveId?: string } = {}): Promise<ImportSummary> {
+  const driveId = opts.driveId ?? null;
   const db = sql();
   let created = 0;
   let updated = 0;
@@ -22,10 +23,11 @@ export async function importDoc(doc: ParsedDoc, fileName: string, actor: string)
     const batchIds = new Map<string, number>();
     for (const b of doc.batches) {
       const [row] = await tx`
-        insert into batches (header, shoot_date, photo_count, team, source_file, imported_by)
-        values (${b.header}, ${b.date}, ${b.count}, ${b.team}, ${fileName}, ${actor})
+        insert into batches (header, shoot_date, photo_count, team, source_file, imported_by, source_drive_id)
+        values (${b.header}, ${b.date}, ${b.count}, ${b.team}, ${fileName}, ${actor}, ${driveId})
         on conflict (header) do update set shoot_date = excluded.shoot_date, photo_count = excluded.photo_count,
-          team = excluded.team, source_file = excluded.source_file, imported_by = excluded.imported_by, imported_at = now()
+          team = excluded.team, source_file = excluded.source_file, imported_by = excluded.imported_by, imported_at = now(),
+          source_drive_id = coalesce(excluded.source_drive_id, batches.source_drive_id)
         returning id`;
       batchIds.set(b.header, Number(row.id));
     }
@@ -195,6 +197,40 @@ export async function listBatches() {
     select b.*, count(s.sku)::int as sku_count
     from batches b left join skus s on s.batch_id = b.id
     group by b.id having count(s.sku) > 0 order by b.imported_at desc, b.id desc limit 100`;
+}
+
+/** Link a batch to its doc in Drive and/or stamp the last "Refresh data". */
+export async function updateBatchSource(id: number, patch: { driveId?: string; checked?: boolean }) {
+  await sql()`
+    update batches set source_drive_id = coalesce(${patch.driveId ?? null}, source_drive_id),
+      checked_at = case when ${!!patch.checked} then now() else checked_at end
+    where id = ${id}`;
+}
+
+/**
+ * Remove a batch and its SKUs from the app. Drive and the marketplaces are untouched. Upload history
+ * (platform_status) and the event log stay, so a later re-import still knows what is already live.
+ */
+export async function removeBatch(id: number, actor: string): Promise<{ header: string; skus: number }> {
+  const db = sql();
+  return db.begin(async (tx) => {
+    const [b] = await tx`select id, header from batches where id = ${id} for update`;
+    if (!b) throw new Error("That batch no longer exists.");
+    const skus = (await tx`select sku from skus where batch_id = ${id}`).map((r) => String(r.sku));
+    if (skus.length) {
+      const busy = await tx`select sku, platform from upload_jobs where sku in ${tx(skus)} and status in ('running','needs_review')`;
+      if (busy.length)
+        throw new Error(`${busy.length} upload${busy.length === 1 ? " is" : "s are"} in progress (e.g. SKU ${busy[0].sku} on ${busy[0].platform}). Finish or skip ${busy.length === 1 ? "it" : "them"} first.`);
+      await tx`delete from sku_media where sku in ${tx(skus)}`;
+      await tx`delete from price_approvals where sku in ${tx(skus)}`;
+      await tx`delete from flag_resolutions where sku in ${tx(skus)}`;
+      await tx`delete from overrides where sku in ${tx(skus)}`;
+      await tx`delete from skus where batch_id = ${id}`; // queued uploads go with them (cascade)
+    }
+    await tx`delete from batches where id = ${id}`;
+    await tx`insert into events (sku, actor, action, detail) values (null, ${actor}, 'batch_removed', ${tx.json({ header: b.header, skus: skus.length } as never)})`;
+    return { header: String(b.header), skus: skus.length };
+  });
 }
 
 export async function getBatch(id: number) {
