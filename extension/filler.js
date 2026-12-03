@@ -282,9 +282,9 @@
     }
 
     banner(
-      `SKU <b>${esc(job.sku)}</b>: ${esc(summary)}<br><br>Check everything, press the site's own <b>Publish</b>, then tell the app:`,
+      `SKU <b>${esc(job.sku)}</b>: ${esc(summary)}<br><br>Check everything, press the site's own <b>Publish</b>, then tell the app. The next listing is opening in another tab.`,
       [
-        { label: "I published it", primary: true, onClick: () => chrome.runtime.sendMessage({ type: "RK_DECISION", decision: "published", continue: true }).then(() => banner("Recorded. Opening the next listing…")) },
+        { label: "I published it", primary: true, onClick: () => chrome.runtime.sendMessage({ type: "RK_DECISION", decision: "published", continue: true }).then(() => banner("Recorded as published. You can close this tab.")) },
         { label: "Skip this one", onClick: () => chrome.runtime.sendMessage({ type: "RK_DECISION", decision: "skip", note: "Skipped after review", continue: true }).then(() => banner("Skipped.")) },
       ],
     );
@@ -318,7 +318,7 @@
 
   function confirmBanner(job) {
     banner(`Did SKU <b>${esc(job.sku)}</b> publish on ${esc(job.label)}?`, [
-      { label: "Yes, it's live", primary: true, onClick: () => chrome.runtime.sendMessage({ type: "RK_DECISION", decision: "published", continue: true }).then(() => banner("Recorded. Opening the next listing…")) },
+      { label: "Yes, it's live", primary: true, onClick: () => chrome.runtime.sendMessage({ type: "RK_DECISION", decision: "published", continue: true }).then(() => banner("Recorded as published. You can close this tab.")) },
       { label: "No, skip it", onClick: () => chrome.runtime.sendMessage({ type: "RK_DECISION", decision: "skip", note: "Not published", continue: true }).then(() => banner("Skipped.")) },
     ]);
   }

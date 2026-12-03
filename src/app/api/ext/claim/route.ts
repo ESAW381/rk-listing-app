@@ -26,7 +26,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, job: null, skipped: { sku: job.sku, why } });
   }
   const site = job.platform === "1stdibs" ? /^https:\/\/([a-z0-9-]+\.)*1stdibs\.com\//i : /^https:\/\/([a-z0-9-]+\.)*chairish\.com\//i;
-  if (conn.meta.newListingUrl && !site.test(conn.meta.newListingUrl)) {
+  const localTest = process.env.EXT_ALLOW_LOCALHOST === "1" && /^http:\/\/localhost[:/]/.test(conn.meta.newListingUrl ?? "");
+  if (conn.meta.newListingUrl && !site.test(conn.meta.newListingUrl) && !localTest) {
     await finish(job.id, "failed", `The ${PLATFORM_INFO[job.platform].label} "new listing" page in Settings points to another site.`, null);
     return NextResponse.json({ ok: false, message: `The ${PLATFORM_INFO[job.platform].label} "new listing" page in Settings points to another site. Fix it in Settings.` });
   }

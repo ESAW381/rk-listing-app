@@ -12,12 +12,32 @@ async function refresh() {
   if (!s.paired) return;
   $("member").textContent = s.member;
   if (s.error) say(s.error, false);
-  $("queue").textContent = s.waiting
-    ? `Waiting for you to publish SKU ${s.waiting.sku} (${s.waiting.label}).`
-    : s.queued === null ? "" : `${s.queued} upload${s.queued === 1 ? "" : "s"} waiting in the queue.`;
-  $("runBtn").disabled = s.running || !!s.waiting;
-  $("waitBox").classList.toggle("hidden", !s.waiting);
-  $("runBtn").classList.toggle("hidden", !!s.waiting);
+  const waiting = s.waiting || [];
+  $("queue").textContent = s.queued === null ? "" : `${s.queued} upload${s.queued === 1 ? "" : "s"} in the queue${waiting.length ? ` · ${waiting.length} open for review` : ""}.`;
+  $("waitBox").classList.toggle("hidden", !waiting.length);
+  const list = $("waitList");
+  list.textContent = "";
+  for (const w of waiting) {
+    const li = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = `${w.sku} · ${w.label}`;
+    li.appendChild(label);
+    for (const [text, fn, primary] of [
+      ["Show", () => send({ type: "RK_FOCUS", tabId: w.tabId }), false],
+      ["Published", () => send({ type: "RK_DECISION", tabId: w.tabId, decision: "published", continue: true }).then(refresh), true],
+      ["Skip", () => send({ type: "RK_DECISION", tabId: w.tabId, decision: "skip", note: "Skipped from the extension popup", continue: true }).then(refresh), false],
+    ]) {
+      const b = document.createElement("button");
+      b.textContent = text;
+      if (primary) b.className = "primary";
+      b.onclick = fn;
+      li.appendChild(b);
+    }
+    list.appendChild(li);
+  }
+  $("runBtn").disabled = s.running || waiting.length >= s.maxOpen;
+  $("runBtn").textContent = waiting.length >= s.maxOpen ? `Paused: ${waiting.length} tabs waiting for review` : "Run queue";
+  $("maxOpen").value = s.maxOpen;
   const { autoRun } = await chrome.storage.local.get("autoRun");
   $("autoRun").checked = !!autoRun;
 }
@@ -41,17 +61,8 @@ $("learnBtn").onclick = async () => {
   const r = await send({ type: "RK_LEARN" });
   say(r.message, r.ok);
 };
-$("pubBtn").onclick = async () => {
-  await send({ type: "RK_DECISION", decision: "published", continue: true });
-  say("Recorded as published.");
-  refresh();
-};
-$("skipBtn").onclick = async () => {
-  await send({ type: "RK_DECISION", decision: "skip", note: "Skipped from the extension popup", continue: true });
-  say("Skipped.");
-  refresh();
-};
-$("autoRun").onchange = (e) => send({ type: "RK_AUTORUN", on: e.target.checked });
+$("autoRun").onchange = (e) => send({ type: "RK_SETTINGS", autoRun: e.target.checked });
+$("maxOpen").onchange = (e) => send({ type: "RK_SETTINGS", maxOpen: e.target.value }).then(refresh);
 $("unpairBtn").onclick = async () => {
   await send({ type: "RK_UNPAIR" });
   say("Unpaired.");

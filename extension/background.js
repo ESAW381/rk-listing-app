@@ -1,19 +1,32 @@
 // R&K Listing Uploader: background service worker.
-// Takes 1stDibs / Chairish jobs from the R&K app's queue, opens the platform's new-listing page,
+// Takes 1stDibs / Chairish jobs from the R&K app's queue, opens each new-listing page in its own tab,
 // has filler.js fill it, and reports the result back to the app.
+// A filled listing waits in its tab for the VA's review while the next SKU opens in a new background tab,
+// up to `maxOpen` listings waiting at once.
 
 const DEFAULT_APP = "https://rk-listing-app.vercel.app";
-const state = { running: false, current: null }; // current = { job, tabId }
-// MV3 service workers sleep; keep the job that waits for the VA in session storage
-chrome.storage.session.get("current").then((s) => { if (s.current) state.current = s.current; });
-function setCurrent(v) {
-  state.current = v;
-  return v ? chrome.storage.session.set({ current: v }) : chrome.storage.session.remove("current");
+const DEFAULT_MAX_OPEN = 5;
+const state = { running: false, waiting: {} }; // waiting: { [tabId]: { job, formUrl } }
+
+// MV3 service workers sleep; keep the listings waiting for review in session storage
+const restored = chrome.storage.session.get("waiting").then((s) => {
+  if (s.waiting) state.waiting = s.waiting;
+});
+async function saveWaiting() {
+  await chrome.storage.session.set({ waiting: state.waiting });
+  const n = Object.keys(state.waiting).length;
+  setBadge(n ? String(n) : "", "#b45309");
 }
 
 async function cfg() {
-  const c = await chrome.storage.local.get(["appUrl", "token", "member", "autoRun"]);
-  return { appUrl: (c.appUrl || DEFAULT_APP).replace(/\/+$/, ""), token: c.token || "", member: c.member || "", autoRun: !!c.autoRun };
+  const c = await chrome.storage.local.get(["appUrl", "token", "member", "autoRun", "maxOpen"]);
+  return {
+    appUrl: (c.appUrl || DEFAULT_APP).replace(/\/+$/, ""),
+    token: c.token || "",
+    member: c.member || "",
+    autoRun: !!c.autoRun,
+    maxOpen: Math.min(20, Math.max(1, Number(c.maxOpen) || DEFAULT_MAX_OPEN)),
+  };
 }
 
 async function api(path, body) {
@@ -59,38 +72,56 @@ async function report(jobId, status, extra = {}) {
   }
 }
 
-/** Runs queued jobs one by one. When a job needs the VA to press Publish, the queue pauses until they answer. */
+/**
+ * Works through the queue: each listing gets its own tab. Filled listings stay open for review while the next one
+ * opens, until `maxOpen` are waiting; then it pauses until the VA publishes or skips one.
+ */
 async function runQueue() {
+  await restored;
   if (state.running) return { ok: true, message: "Already running." };
   state.running = true;
-  let done = 0;
+  let opened = 0;
+  let published = 0;
+  let failed = 0;
+  let full = false;
   try {
+    const { maxOpen } = await cfg();
     for (;;) {
-      if (state.current) break; // waiting for a VA decision
+      if (Object.keys(state.waiting).length >= maxOpen) {
+        full = true;
+        break;
+      }
       const r = await api("/api/ext/claim", {});
       if (!r.ok) throw new Error(r.message || "The app refused the job.");
       if (!r.job) break;
-      setBadge("…");
-      const outcome = await runJob(r);
-      if (outcome === "waiting") break;
-      done++;
+      const outcome = await runJob(r, opened === 0 && !Object.keys(state.waiting).length);
+      opened++;
+      if (outcome === "published") published++;
+      if (outcome === "failed") failed++;
     }
   } catch (e) {
-    setBadge("!", "#b91c1c");
     state.running = false;
+    setBadge("!", "#b91c1c");
     return { ok: false, message: e.message };
   }
   state.running = false;
-  if (!state.current) setBadge("");
-  return { ok: true, message: done ? `Finished ${done} upload${done > 1 ? "s" : ""}.` : state.current ? "Waiting for you to publish the open listing." : "Queue is empty." };
+  await saveWaiting();
+  const waiting = Object.keys(state.waiting).length;
+  const parts = [];
+  if (published) parts.push(`${published} published`);
+  if (waiting) parts.push(`${waiting} waiting for your review`);
+  if (failed) parts.push(`${failed} failed (see the app)`);
+  if (full) parts.push(`paused at ${waiting} open tabs: publish or skip one to continue`);
+  return { ok: true, message: parts.length ? parts.join(" · ") + "." : "Queue is empty." };
 }
 
-async function runJob({ job, listing, settings }) {
+async function runJob({ job, listing, settings }, foreground) {
   let tab;
   try {
-    tab = await chrome.tabs.create({ url: settings.newListingUrl, active: true });
+    // the first listing opens in front; later ones open behind so the VA can keep reviewing
+    tab = await chrome.tabs.create({ url: settings.newListingUrl, active: foreground });
     await waitForTab(tab.id);
-    await new Promise((r) => setTimeout(r, 1500)); // let the app-like seller pages render
+    await new Promise((r) => setTimeout(r, 1500)); // let app-like seller pages render
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["filler.js"] });
     const res = await chrome.tabs.sendMessage(tab.id, { type: "RK_FILL", job, listing, settings });
     if (!res || res.status === "error") {
@@ -100,12 +131,11 @@ async function runJob({ job, listing, settings }) {
     if (res.status === "published") {
       await report(job.id, "done", { url: res.url, message: res.message });
       chrome.tabs.remove(tab.id).catch(() => {});
-      return "done";
+      return "published";
     }
-    // filled, waiting for the VA to review and press Publish
     const now = await chrome.tabs.get(tab.id);
-    await setCurrent({ job, tabId: tab.id, formUrl: now.url });
-    setBadge("1", "#b45309");
+    state.waiting[tab.id] = { job, formUrl: now.url };
+    await saveWaiting();
     await report(job.id, "needs_review", { message: res.message });
     return "waiting";
   } catch (e) {
@@ -114,47 +144,62 @@ async function runJob({ job, listing, settings }) {
   }
 }
 
-// messages from the popup and from the in-page banner
+async function decide(tabId, decision, note) {
+  await restored;
+  const w = state.waiting[tabId];
+  if (!w) return false;
+  delete state.waiting[tabId];
+  await saveWaiting();
+  const url = (await chrome.tabs.get(Number(tabId)).catch(() => null))?.url;
+  if (decision === "published") await report(w.job.id, "done", { url, message: "Published by hand after review" });
+  else await report(w.job.id, "failed", { message: note || "Skipped by the VA" });
+  return true;
+}
+
+// messages from the popup and from the in-page banners
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
+    await restored;
     if (msg.type === "RK_PHOTO") {
-      // filler asks for a photo; fetched here because the seller page's origin can't read the app's images
+      // the seller page's origin can't read the app's images, so the background fetches them
       const r = await fetch(msg.url);
       if (!r.ok) return reply({ ok: false, message: `Photo download failed (${r.status})` });
-      const buf = await r.arrayBuffer();
+      const bytes = new Uint8Array(await r.arrayBuffer());
       let bin = "";
-      const bytes = new Uint8Array(buf);
       for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
       return reply({ ok: true, b64: btoa(bin), type: r.headers.get("content-type") || "image/jpeg" });
     }
     if (msg.type === "RK_DECISION") {
-      // VA pressed "I published it" or "Skip" in the page banner
-      const cur = state.current;
-      if (!cur || (sender.tab && sender.tab.id !== cur.tabId)) return reply({ ok: false });
-      const tabUrl = sender.tab?.url ?? (await chrome.tabs.get(cur.tabId).catch(() => null))?.url;
-      await setCurrent(null);
-      setBadge("");
-      if (msg.decision === "published") await report(cur.job.id, "done", { url: tabUrl, message: "Published by hand after review" });
-      else await report(cur.job.id, "failed", { message: msg.note || "Skipped by the VA" });
-      reply({ ok: true });
+      // from a page banner (sender.tab) or from the popup (msg.tabId)
+      const tabId = msg.tabId ?? sender.tab?.id;
+      const ok = await decide(tabId, msg.decision, msg.note);
+      reply({ ok });
       const { autoRun } = await cfg();
-      if (autoRun || msg.continue) runQueue();
+      if (ok && (autoRun || msg.continue)) runQueue(); // refill the freed slot
       return;
+    }
+    if (msg.type === "RK_FOCUS") {
+      const t = await chrome.tabs.get(Number(msg.tabId)).catch(() => null);
+      if (t) {
+        await chrome.tabs.update(t.id, { active: true });
+        await chrome.windows.update(t.windowId, { focused: true });
+      }
+      return reply({ ok: !!t });
     }
     if (msg.type === "RK_RUN") return reply(await runQueue());
     if (msg.type === "RK_STATUS") {
-      const { member, token } = await cfg();
+      const { member, token, maxOpen } = await cfg();
       let queued = null;
       let error = null;
       if (token) {
         try {
-          const r = await api("/api/ext/whoami");
-          queued = r.queued;
+          queued = (await api("/api/ext/whoami")).queued;
         } catch (e) {
           error = e.message;
         }
       }
-      return reply({ paired: !!token, member, queued, running: state.running, waiting: state.current ? state.current.job : null, error });
+      const waiting = Object.entries(state.waiting).map(([tabId, w]) => ({ tabId: Number(tabId), sku: w.job.sku, label: w.job.label }));
+      return reply({ paired: !!token, member, queued, running: state.running, waiting, maxOpen, error });
     }
     if (msg.type === "RK_PAIR") {
       const appUrl = (msg.appUrl || DEFAULT_APP).replace(/\/+$/, "");
@@ -168,10 +213,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await chrome.storage.local.remove(["token", "member"]);
       return reply({ ok: true });
     }
-    if (msg.type === "RK_AUTORUN") {
-      await chrome.storage.local.set({ autoRun: !!msg.on });
-      if (msg.on) chrome.alarms.create("rk-poll", { periodInMinutes: 1 });
-      else chrome.alarms.clear("rk-poll");
+    if (msg.type === "RK_SETTINGS") {
+      if ("maxOpen" in msg) await chrome.storage.local.set({ maxOpen: Math.min(20, Math.max(1, Number(msg.maxOpen) || DEFAULT_MAX_OPEN)) });
+      if ("autoRun" in msg) {
+        await chrome.storage.local.set({ autoRun: !!msg.autoRun });
+        if (msg.autoRun) chrome.alarms.create("rk-poll", { periodInMinutes: 1 });
+        else chrome.alarms.clear("rk-poll");
+      }
       return reply({ ok: true });
     }
     if (msg.type === "RK_LEARN") {
@@ -180,8 +228,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["filler.js"] });
       const map = await chrome.tabs.sendMessage(tab.id, { type: "RK_LEARN" });
       const platform = /1stdibs\.com/.test(tab.url) ? "1stdibs" : "chairish";
-      const r = await api("/api/ext/formmap", { platform, url: tab.url, fields: map.fields, buttons: map.buttons });
-      return reply(r);
+      return reply(await api("/api/ext/formmap", { platform, url: tab.url, fields: map.fields, buttons: map.buttons }));
     }
   })().catch((e) => reply({ ok: false, message: e.message }));
   return true; // async reply
@@ -189,29 +236,31 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 // the VA pressed the site's own Publish and the page moved on: ask again on the new page whether it worked
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
-  const cur = state.current;
-  if (!cur || cur.tabId !== tabId || info.status !== "complete") return;
-  if (tab.url === cur.formUrl) return;
+  await restored;
+  const w = state.waiting[tabId];
+  if (!w || info.status !== "complete" || tab.url === w.formUrl) return;
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ["filler.js"] });
-    await chrome.tabs.sendMessage(tabId, { type: "RK_CONFIRM", job: cur.job });
+    await chrome.tabs.sendMessage(tabId, { type: "RK_CONFIRM", job: w.job });
   } catch (e) {
     console.warn("[R&K] confirm banner", e);
   }
 });
 
-// if the VA closes the review tab without deciding, the job goes back to "failed" so it can be retried
-chrome.tabs.onRemoved.addListener((tabId) => {
-  const cur = state.current;
-  if (cur && cur.tabId === tabId) {
-    setCurrent(null);
-    setBadge("");
-    report(cur.job.id, "failed", { message: "Tab closed before publishing" });
-  }
+// a review tab closed without a decision: the job fails (so it can be retried) and the slot is freed
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await restored;
+  const w = state.waiting[tabId];
+  if (!w) return;
+  delete state.waiting[tabId];
+  await saveWaiting();
+  await report(w.job.id, "failed", { message: "Tab closed before publishing" });
+  const { autoRun } = await cfg();
+  if (autoRun) runQueue();
 });
 
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name !== "rk-poll") return;
   const { autoRun, token } = await cfg();
-  if (autoRun && token && !state.running && !state.current) runQueue();
+  if (autoRun && token && !state.running) runQueue();
 });

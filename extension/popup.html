@@ -18,6 +18,9 @@
   #msg { margin-top: 10px; font-size: 12px; min-height: 16px; }
   .ok { color: #047857; } .err { color: #b91c1c; }
   .hidden { display: none; }
+  #waitList li { display: flex; align-items: center; gap: 4px; padding: 4px 0; border-top: 1px solid #f4f4f5; font-size: 12px; }
+  #waitList li span { flex: 1; }
+  #waitList button { width: auto; margin: 0; padding: 3px 7px; font-size: 11px; }
 </style>
 </head>
 <body>
@@ -35,12 +38,13 @@
     <div>Signed in as <b id="member"></b></div>
     <div class="muted" id="queue">…</div>
     <div id="waitBox" class="hidden">
-      <button id="pubBtn" class="primary">It's published</button>
-      <button id="skipBtn">Skip this one</button>
+      <div class="muted" style="margin-top:8px">Waiting for your review:</div>
+      <ul id="waitList" style="list-style:none;padding:0;margin:4px 0 0"></ul>
     </div>
     <button id="runBtn" class="primary">Run queue</button>
     <button id="learnBtn">Learn this form</button>
     <div class="row"><input type="checkbox" id="autoRun"><label for="autoRun" style="margin:0">Check for new uploads every minute</label></div>
+    <div class="row"><label for="maxOpen" style="margin:0">Tabs waiting for review at most</label><input id="maxOpen" type="number" min="1" max="20" style="width:52px;padding:3px 5px;border:1px solid #d4d4d8;border-radius:6px"></div>
     <p class="muted">Stay signed in to 1stDibs and Chairish in this Chrome. The extension opens each new-listing page, fills it and attaches the photos.</p>
     <button id="unpairBtn">Unpair</button>
   </section>
