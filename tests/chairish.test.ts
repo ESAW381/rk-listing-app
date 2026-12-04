@@ -39,3 +39,11 @@ describe("Chairish box size", () => {
     expect(chairishFitsInBox(null, null)).toBe(true);
   });
 });
+
+import { firstdibsCategoryFor } from "@/config/business";
+describe("1stDibs category from country", () => {
+  it("India searches for Indian Rugs", () => {
+    expect(firstdibsCategoryFor("India")).toBe("India"); // the extension types "Indian", then picks "Indian Rugs"
+    expect(firstdibsCategoryFor(" india ")).toBe("India");
+  });
+});

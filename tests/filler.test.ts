@@ -174,6 +174,7 @@ describe("extension form filler", () => {
     expect(f.categoryQueries("Europe")).toEqual(["European", "Europe"]);
     expect(f.categoryQueries("North America")).toEqual(["North American", "North America"]);
     expect(f.categoryQueries("Turkish")).toEqual(["Turkish", "Turkey"]);
+    expect(f.categoryQueries("India")).toEqual(["Indian", "India"]);
     const cat = document.getElementById("cat") as HTMLInputElement;
     const results = document.getElementById("results")!;
     cat.addEventListener("input", () => {

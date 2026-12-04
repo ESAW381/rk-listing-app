@@ -94,6 +94,7 @@ export const FIRSTDIBS_CATEGORY_BY_COUNTRY: Record<string, string> = {
   Netherlands: "Europe",
   Germany: "Europe",
   USA: "North America",
+  India: "India", // → "Indian Rugs"
   Turkey: "Turkey",
   Belgium: "Europe",
   Europe: "Europe",
