@@ -19,7 +19,8 @@
 const TOKEN = 'PASTE_TOKEN_HERE';
 const ROOTS = [
   '1m0SE89otJ3s7YIdRP0p5b-a246tCGO9m', // Take Pictures LIC (photo master folder)
-  // add the folder holding batch docs here to allow "import by Drive link"
+  // Batch docs: add the folder that holds them, one line per folder, e.g.
+  // '1AbC...xyz', // 1stDibs Copy docs
 ];
 
 const API = 'https://www.googleapis.com/drive/v3/files';
@@ -181,5 +182,18 @@ function assertInside_(id) {
     }
     cur = parents[0];
   }
-  throw new Error('file is outside the allowed folders');
+  throw new Error('file is outside the allowed folders' + where_(id));
+}
+
+/** ' (it is in "Folder", folder ID xyz)': tells the app exactly which folder to add to ROOTS. Names only, no content. */
+function where_(id) {
+  try {
+    var meta = JSON.parse(get_(API + '/' + id + '?fields=parents&supportsAllDrives=true').getContentText());
+    var pid = (meta.parents || [])[0];
+    if (!pid) return '';
+    var name = JSON.parse(get_(API + '/' + pid + '?fields=name&supportsAllDrives=true').getContentText()).name || '';
+    return ' (it is in "' + String(name).replace(/"/g, "'").slice(0, 80) + '", folder ID ' + pid + ')';
+  } catch (e) {
+    return '';
+  }
 }

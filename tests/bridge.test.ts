@@ -18,6 +18,8 @@ const nodes: Node[] = [
   { id: "k99999", name: "99999", mimeType: FOLDER, parents: ["s2"] },
   { id: "v", name: "VIDEO DaVinci", mimeType: FOLDER, parents: ["master"] },
   { id: "secret", name: "Payroll.xlsx", mimeType: "application/vnd.ms-excel", parents: ["root"] },
+  { id: "docsF", name: "1stDibs Copy", mimeType: FOLDER, parents: ["root"] },
+  { id: "doc1", name: "1stDibs Copy -100826", mimeType: "application/vnd.google-apps.document", parents: ["docsF"] },
 ];
 
 function fakeFetch(url: string) {
@@ -83,6 +85,10 @@ describe("Apps Script bridge (Code.gs run against a fake Drive)", () => {
   it("only crawls an allowed root", () => {
     expect(call({ action: "crawl", id: "s1", token: "tok123" }).error).toMatch(/allowed root/);
   });
+  it("a refused doc names its folder, so the app can show the exact line to add to ROOTS", () => {
+    expect(call({ action: "docx", id: "doc1", token: "tok123" }).error).toBe('file is outside the allowed folders (it is in "1stDibs Copy", folder ID docsF)');
+  });
+
   it("serves files inside the master folder, refuses anything outside", () => {
     expect(call({ action: "list", id: "k36518", token: "tok123" }).files.map((f: { id: string }) => f.id)).toEqual(["p1"]);
     expect(call({ action: "image", id: "p1", w: "480", token: "tok123" })).toEqual({ mime: "image/jpeg", b64: Buffer.from([9, 9, 9]).toString("base64") });

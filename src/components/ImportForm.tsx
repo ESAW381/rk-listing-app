@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { importDocAction, importParsedAction, type ActionResult } from "@/app/actions";
 import { parseDocx } from "@/lib/doc/parse";
+import { DocFolderHelp } from "./DocFolderHelp";
 
 /** Shrink the doc's reference photo (often ~0.8 MB PNG) to a small JPEG before sending. */
 async function shrink(data: Uint8Array, mime: string, max = 480): Promise<{ mime: string; b64: string }> {
@@ -108,6 +109,8 @@ export function ImportForm() {
     });
   }
 
+  const outside = !!result && !result.ok && /outside the allowed folders/.test(result.message);
+
   return (
     <form onSubmit={onSubmit} className="mt-4 space-y-3">
       <label className="block text-sm">
@@ -157,8 +160,9 @@ export function ImportForm() {
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" disabled={pending} className="btn-primary">{pending ? "Importing…" : "Import doc"}</button>
         {pending && step && <p role="status" className="text-sm text-zinc-600">{step}</p>}
-        {!pending && result && <p role="status" className={`text-sm motion-safe:animate-[rise-in_180ms_ease-out] ${result.ok ? "text-emerald-700" : "text-red-700"}`}>{result.message}</p>}
+        {!pending && result && !outside && <p role="status" className={`text-sm motion-safe:animate-[rise-in_180ms_ease-out] ${result.ok ? "text-emerald-700" : "text-red-700"}`}>{result.message}</p>}
       </div>
+      {!pending && outside && <DocFolderHelp hint={result?.message} />}
     </form>
   );
 }

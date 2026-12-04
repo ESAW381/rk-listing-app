@@ -50,7 +50,7 @@ async function checkDoc(batch: { id: number; header: string; source_drive_id: st
     return {
       status: "error",
       message: /outside the allowed folders/.test(m)
-        ? "The Drive bridge isn't allowed to read that doc. Add the batch-doc folder's ID to ROOTS in the bridge script (Settings → Google Drive explains how), then try again."
+        ? `The Drive bridge isn't allowed to read that doc: ${m}`
         : `Couldn't fetch the doc from Drive: ${m}`,
       ...empty,
     };

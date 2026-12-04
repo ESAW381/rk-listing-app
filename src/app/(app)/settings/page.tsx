@@ -7,6 +7,7 @@ import { headers } from "next/headers";
 import { connectionSummary } from "@/lib/connections";
 import { Connections } from "@/components/Connections";
 import { requireMember } from "@/lib/session";
+import { DocFolderHelp } from "@/components/DocFolderHelp";
 import { canManageConnections } from "@/lib/auth";
 
 const code = "rounded bg-zinc-100 px-1 font-mono text-[12px]";
@@ -76,8 +77,11 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
         <p className="mt-5 border-t border-zinc-100 pt-4 text-xs text-zinc-500">
           The bridge runs in your own Google account. It only reads, only inside the folders listed in the script, and refuses any request without the token.
-          To import batch docs by Drive link too, add the batch-doc folder&apos;s ID to <code className={code}>ROOTS</code> in the script, then Deploy → Manage deployments → Edit → New version (the URL stays the same).
         </p>
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-indigo-700">Allow a folder of batch docs (for import by Drive link and Refresh data)</summary>
+          <DocFolderHelp />
+        </details>
       </section>
       <section>
         <h2 className="font-semibold">Marketplace connections</h2>

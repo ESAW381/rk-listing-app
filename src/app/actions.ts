@@ -64,7 +64,7 @@ export async function importDocAction(_: ActionResult | null, form: FormData): P
       name = got.name;
       driveId = id;
     } catch (e) {
-      return { ok: false, message: `Couldn't fetch the doc from Drive: ${(e as Error).message}. Is the doc inside a folder the Drive bridge is allowed to read?` };
+      return { ok: false, message: `Couldn't fetch the doc from Drive: ${(e as Error).message}` };
     }
   } else if (file instanceof File && file.size > 0) {
     if (!/\.docx$/i.test(file.name)) return { ok: false, message: "Only .docx files are supported. In Google Docs: File → Download → Microsoft Word." };
