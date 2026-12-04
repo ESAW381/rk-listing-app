@@ -49,7 +49,7 @@ function doGet(e) {
         return json_(download_(p.id));
       case 'docx':
         assertInside_(p.id);
-        return json_(docx_(p.id));
+        return json_(docx_(p.id, p.offset, p.len));
       default:
         return json_({ error: 'unknown action' });
     }
@@ -70,7 +70,11 @@ function auth_() {
 
 function get_(url) {
   const r = UrlFetchApp.fetch(url, { headers: auth_(), muteHttpExceptions: true });
-  if (r.getResponseCode() >= 300) throw new Error('Drive ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
+  if (r.getResponseCode() >= 300) {
+    var msg = r.getContentText();
+    try { msg = JSON.parse(msg).error.message || msg; } catch (e) { /* not JSON */ }
+    throw new Error('Drive ' + r.getResponseCode() + ': ' + String(msg).slice(0, 200));
+  }
   return r;
 }
 
@@ -147,13 +151,24 @@ function download_(id) {
   return { mime: blob.getContentType(), b64: Utilities.base64Encode(blob.getBytes()) };
 }
 
-function docx_(id) {
-  var meta = JSON.parse(get_(API + '/' + id + '?fields=name,mimeType&supportsAllDrives=true').getContentText());
-  var url = meta.mimeType === 'application/vnd.google-apps.document'
-    ? API + '/' + id + '/export?mimeType=' + encodeURIComponent('application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+/**
+ * The batch doc as .docx. Google Docs go through the file's own export link, which (unlike the API's export call)
+ * has no 10 MB limit. Big files come back in slices (offset/len) so each answer stays well under Apps Script's limits.
+ */
+function docx_(id, offset, len) {
+  offset = Number(offset) || 0;
+  len = Number(len) || 0;
+  var DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  var meta = JSON.parse(get_(API + '/' + id + '?fields=name,mimeType,exportLinks&supportsAllDrives=true').getContentText());
+  var isDoc = meta.mimeType === 'application/vnd.google-apps.document';
+  var url = isDoc
+    ? (meta.exportLinks && meta.exportLinks[DOCX]) || API + '/' + id + '/export?mimeType=' + encodeURIComponent(DOCX)
     : API + '/' + id + '?alt=media&supportsAllDrives=true';
-  var name = meta.mimeType === 'application/vnd.google-apps.document' ? meta.name + '.docx' : meta.name;
-  return { name: name, b64: Utilities.base64Encode(get_(url).getBlob().getBytes()) };
+  var bytes = get_(url).getBlob().getBytes();
+  var start = Math.min(Math.max(0, offset), bytes.length);
+  var end = len > 0 ? Math.min(bytes.length, start + len) : bytes.length;
+  var part = start === 0 && end === bytes.length ? bytes : bytes.slice(start, end);
+  return { name: isDoc ? meta.name + '.docx' : meta.name, size: bytes.length, offset: start, b64: Utilities.base64Encode(part) };
 }
 
 function assertRoot_(id) {

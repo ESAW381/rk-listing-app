@@ -37,8 +37,21 @@ export function bridgeDrive(url: string, token: string): DriveApi {
       return Buffer.from(r.b64, "base64");
     },
     async fetchDocx(fileId) {
-      const r = await call<{ name: string; b64: string }>({ action: "docx", id: fileId });
-      return { name: r.name, data: Buffer.from(r.b64, "base64") };
+      // big docs arrive in slices; an older bridge ignores offset/len and sends the whole file (no "size")
+      const CHUNK = 12 * 1024 * 1024;
+      const parts: Buffer[] = [];
+      let name = "";
+      let got = 0;
+      for (let i = 0; i < 40; i++) {
+        const r = await call<{ name: string; b64: string; size?: number; offset?: number }>({ action: "docx", id: fileId, offset: String(got), len: String(CHUNK) });
+        name = r.name;
+        const buf = Buffer.from(r.b64, "base64");
+        if (r.size === undefined) return { name, data: buf };
+        parts.push(buf);
+        got += buf.length;
+        if (got >= r.size || !buf.length) break;
+      }
+      return { name, data: Buffer.concat(parts) };
     },
     async crawl(masterId) {
       return call<{ hits: CrawlHit[]; shoots: number }>({ action: "crawl", id: masterId });

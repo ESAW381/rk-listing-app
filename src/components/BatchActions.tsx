@@ -6,6 +6,7 @@ import Link from "next/link";
 import { removeBatchAction } from "@/app/actions";
 import type { RefreshReport } from "@/lib/batch-refresh";
 import { DocFolderHelp } from "./DocFolderHelp";
+import { BridgeUpdateHelp } from "./BridgeUpdateHelp";
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
@@ -113,6 +114,7 @@ export function BatchActions({ batchId, skuCount, driveLinked, checkedAt, canRem
             {doc.added.length > 0 && <><div className="mt-2 text-xs font-medium">New in the doc</div><SkuList items={doc.added.map((sku) => ({ sku }))} /></>}
             {doc.missing.length > 0 && <><div className="mt-2 text-xs font-medium">No longer in the doc (still in the app)</div><SkuList items={doc.missing.map((sku) => ({ sku }))} /></>}
             {doc.status === "error" && /outside the allowed folders/.test(doc.message) && <DocFolderHelp hint={doc.message} />}
+            {doc.status === "error" && /too large to be exported/i.test(doc.message) && <BridgeUpdateHelp />}
             {(doc.status === "no_link" || doc.status === "error") && (
               <form
                 className="mt-2 flex gap-2"

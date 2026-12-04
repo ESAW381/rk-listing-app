@@ -20,6 +20,7 @@ const nodes: Node[] = [
   { id: "secret", name: "Payroll.xlsx", mimeType: "application/vnd.ms-excel", parents: ["root"] },
   { id: "docsF", name: "1stDibs Copy", mimeType: FOLDER, parents: ["root"] },
   { id: "doc1", name: "1stDibs Copy -100826", mimeType: "application/vnd.google-apps.document", parents: ["docsF"] },
+  { id: "bigdoc", name: "Big batch", mimeType: "application/vnd.google-apps.document", parents: ["master"] },
 ];
 
 function fakeFetch(url: string) {
@@ -30,6 +31,9 @@ function fakeFetch(url: string) {
     getBlob: () => ({ getBytes: () => bytes ?? [1, 2, 3], getContentType: () => "image/jpeg" }),
   });
   if (u.hostname === "lh3.example") return resp(200, "", [9, 9, 9]);
+  // a Google Doc's own export link: no 10 MB limit (the API's /export answers 403 "too large")
+  if (u.hostname === "docs.example") return resp(200, "", Array.from({ length: 25 }, (_, i) => i));
+  if (u.pathname.endsWith("/export")) return resp(403, { error: { code: 403, message: "This file is too large to be exported." } });
   const q = u.searchParams.get("q");
   if (q) {
     const parent = q.match(/'([^']+)' in parents/)![1];
@@ -43,6 +47,8 @@ function fakeFetch(url: string) {
   if (fields === "parents") return resp(200, { parents: n.parents });
   if (fields.startsWith("thumbnailLink")) return resp(200, { thumbnailLink: "https://lh3.example/abc=s220", mimeType: n.mimeType });
   if (u.searchParams.get("alt") === "media") return resp(200, "", [4, 5, 6]);
+  if (fields.includes("exportLinks"))
+    return resp(200, { name: n.name, mimeType: n.mimeType, exportLinks: { "application/vnd.openxmlformats-officedocument.wordprocessingml.document": `https://docs.example/export?id=${n.id}` } });
   return resp(200, { name: n.name, mimeType: n.mimeType });
 }
 
@@ -85,6 +91,18 @@ describe("Apps Script bridge (Code.gs run against a fake Drive)", () => {
   it("only crawls an allowed root", () => {
     expect(call({ action: "crawl", id: "s1", token: "tok123" }).error).toMatch(/allowed root/);
   });
+  it("exports big Google Docs through the doc's own export link, whole or in slices", () => {
+    const whole = call({ action: "docx", id: "bigdoc", token: "tok123" });
+    expect(whole).toMatchObject({ name: "Big batch.docx", size: 25, offset: 0 });
+    expect([...Buffer.from(whole.b64, "base64")]).toHaveLength(25);
+    const part = call({ action: "docx", id: "bigdoc", token: "tok123", offset: "20", len: "10" });
+    expect([...Buffer.from(part.b64, "base64")]).toEqual([20, 21, 22, 23, 24]);
+  });
+
+  it("Drive errors come back as Google's plain message, not raw JSON", () => {
+    expect(call({ action: "docx", id: "doc1", token: "tok123" }).error).not.toMatch(/\{/);
+  });
+
   it("a refused doc names its folder, so the app can show the exact line to add to ROOTS", () => {
     expect(call({ action: "docx", id: "doc1", token: "tok123" }).error).toBe('file is outside the allowed folders (it is in "1stDibs Copy", folder ID docsF)');
   });
