@@ -13,7 +13,8 @@
  *   4. Paste that URL into the app's Vercel settings as DRIVE_BRIDGE_URL.
  *
  * Safety: every request must carry TOKEN, and the bridge only reads files inside the ROOTS folders.
- * It never writes, moves or deletes anything.
+ * It never changes your files. The one thing it writes: a batch doc too big to send in one answer is exported once
+ * to a temporary copy in your Drive ("rk-bridge-temp-…"), sent in pieces, then moved to the trash.
  */
 
 const TOKEN = 'PASTE_TOKEN_HERE';
@@ -153,22 +154,51 @@ function download_(id) {
 
 /**
  * The batch doc as .docx. Google Docs go through the file's own export link, which (unlike the API's export call)
- * has no 10 MB limit. Big files come back in slices (offset/len) so each answer stays well under Apps Script's limits.
+ * has no 10 MB limit. A file bigger than one answer (len) comes back in slices: every export of a Google Doc is
+ * slightly different, so the doc is exported ONCE into a temporary Drive copy, the slices are read from that copy,
+ * and the copy is trashed after the last slice.
  */
 function docx_(id, offset, len) {
   offset = Number(offset) || 0;
   len = Number(len) || 0;
+  var cache = CacheService.getScriptCache();
+  var key = 'tmp:' + id;
+  if (offset > 0) {
+    var saved = cache.get(key);
+    if (!saved) throw new Error('the export expired before all pieces were sent; import again');
+    var t = JSON.parse(saved);
+    var end = len > 0 ? Math.min(t.size, offset + len) : t.size;
+    var headers = auth_();
+    headers.Range = 'bytes=' + offset + '-' + (end - 1);
+    var r = UrlFetchApp.fetch(API + '/' + t.file + '?alt=media&supportsAllDrives=true', { headers: headers, muteHttpExceptions: true });
+    if (r.getResponseCode() >= 300) throw new Error('Drive ' + r.getResponseCode() + ' reading the temporary copy');
+    var piece = r.getBlob().getBytes();
+    if (end >= t.size) dropTemp_(cache, key);
+    return { name: t.name, size: t.size, offset: offset, b64: Utilities.base64Encode(piece) };
+  }
+
   var DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   var meta = JSON.parse(get_(API + '/' + id + '?fields=name,mimeType,exportLinks&supportsAllDrives=true').getContentText());
   var isDoc = meta.mimeType === 'application/vnd.google-apps.document';
   var url = isDoc
     ? (meta.exportLinks && meta.exportLinks[DOCX]) || API + '/' + id + '/export?mimeType=' + encodeURIComponent(DOCX)
     : API + '/' + id + '?alt=media&supportsAllDrives=true';
-  var bytes = get_(url).getBlob().getBytes();
-  var start = Math.min(Math.max(0, offset), bytes.length);
-  var end = len > 0 ? Math.min(bytes.length, start + len) : bytes.length;
-  var part = start === 0 && end === bytes.length ? bytes : bytes.slice(start, end);
-  return { name: isDoc ? meta.name + '.docx' : meta.name, size: bytes.length, offset: start, b64: Utilities.base64Encode(part) };
+  var name = isDoc ? meta.name + '.docx' : meta.name;
+  var blob = get_(url).getBlob();
+  var bytes = blob.getBytes();
+  if (!len || bytes.length <= len) return { name: name, size: bytes.length, offset: 0, b64: Utilities.base64Encode(bytes) };
+
+  dropTemp_(cache, key); // an unfinished earlier import of the same doc
+  var copy = DriveApp.createFile(blob.setName('rk-bridge-temp-' + id + '.docx'));
+  cache.put(key, JSON.stringify({ file: copy.getId(), size: bytes.length, name: name }), 3600);
+  return { name: name, size: bytes.length, offset: 0, b64: Utilities.base64Encode(bytes.slice(0, len)) };
+}
+
+function dropTemp_(cache, key) {
+  var saved = cache.get(key);
+  if (!saved) return;
+  try { DriveApp.getFileById(JSON.parse(saved).file).setTrashed(true); } catch (e) { /* already gone */ }
+  cache.remove(key);
 }
 
 function assertRoot_(id) {

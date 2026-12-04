@@ -77,7 +77,10 @@ export async function importDocAction(_: ActionResult | null, form: FormData): P
   try {
     doc = await parseDocx(bytes);
   } catch (e) {
-    return { ok: false, message: `Couldn't read that file: ${(e as Error).message}` };
+    const m = (e as Error).message;
+    if (driveId && /corrupted zip|unexpected signature|end of central directory/i.test(m))
+      return { ok: false, message: "The doc arrived from Drive damaged: your Drive bridge script has the first version of the big-doc fix, which can stitch two different exports together. Paste the updated script (Settings → Google Drive → Copy script, keep your TOKEN and ROOTS lines), deploy a new version, and import again." };
+    return { ok: false, message: `Couldn't read that file: ${m}` };
   }
   return finishImport(doc, name, me, driveId);
 }

@@ -23,16 +23,28 @@ const nodes: Node[] = [
   { id: "bigdoc", name: "Big batch", mimeType: "application/vnd.google-apps.document", parents: ["master"] },
 ];
 
-function fakeFetch(url: string) {
+let exports = 0;
+const temps = new Map<string, number[]>();
+const trashed: string[] = [];
+function fakeFetch(url: string, opts?: { headers?: Record<string, string> }) {
   const u = new URL(url);
   const resp = (code: number, body: unknown, bytes?: number[]) => ({
     getResponseCode: () => code,
     getContentText: () => (typeof body === "string" ? body : JSON.stringify(body)),
-    getBlob: () => ({ getBytes: () => bytes ?? [1, 2, 3], getContentType: () => "image/jpeg" }),
+    getBlob: () => {
+      const b = { getBytes: () => bytes ?? [1, 2, 3], getContentType: () => "image/jpeg", setName: () => b };
+      return b;
+    },
   });
   if (u.hostname === "lh3.example") return resp(200, "", [9, 9, 9]);
-  // a Google Doc's own export link: no 10 MB limit (the API's /export answers 403 "too large")
-  if (u.hostname === "docs.example") return resp(200, "", Array.from({ length: 25 }, (_, i) => i));
+  // a Google Doc's own export link: no 10 MB limit (the API's /export answers 403 "too large").
+  // Like the real thing, every export comes out slightly different (here: one byte longer each time).
+  if (u.hostname === "docs.example") return resp(200, "", Array.from({ length: 25 + exports++ }, (_, i) => i));
+  const temp = temps.get(u.pathname.split("/").pop()!);
+  if (temp) {
+    const m = String(opts?.headers?.Range ?? "").match(/bytes=(\d+)-(\d+)/);
+    return resp(206, "", m ? temp.slice(Number(m[1]), Number(m[2]) + 1) : temp);
+  }
   if (u.pathname.endsWith("/export")) return resp(403, { error: { code: 403, message: "This file is too large to be exported." } });
   const q = u.searchParams.get("q");
   if (q) {
@@ -57,13 +69,21 @@ function loadScript(token = "tok123") {
   const cache = new Map<string, string>();
   const ctx = vm.createContext({
     UrlFetchApp: {
-      fetch: (url: string) => fakeFetch(url),
+      fetch: (url: string, opts?: { headers?: Record<string, string> }) => fakeFetch(url, opts),
       fetchAll: (reqs: { url: string }[]) => reqs.map((r) => fakeFetch(r.url)),
     },
     ScriptApp: { getOAuthToken: () => "oauth" },
     ContentService: { createTextOutput: (s: string) => ({ setMimeType: () => s }), MimeType: { JSON: "json" } },
-    CacheService: { getScriptCache: () => ({ get: (k: string) => cache.get(k) ?? null, put: (k: string, v: string) => void cache.set(k, v) }) },
-    DriveApp: { getFolderById: (id: string) => ({ getName: () => nodes.find((n) => n.id === id)!.name }) },
+    CacheService: { getScriptCache: () => ({ get: (k: string) => cache.get(k) ?? null, put: (k: string, v: string) => void cache.set(k, v), remove: (k: string) => void cache.delete(k) }) },
+    DriveApp: {
+      getFolderById: (id: string) => ({ getName: () => nodes.find((n) => n.id === id)!.name }),
+      createFile: (blob: { getBytes: () => number[] }) => {
+        const id = `tmp${temps.size + 1}`;
+        temps.set(id, blob.getBytes());
+        return { getId: () => id };
+      },
+      getFileById: (id: string) => ({ setTrashed: () => void trashed.push(id) }),
+    },
     Utilities: { base64Encode: (b: number[]) => Buffer.from(b).toString("base64") },
     encodeURIComponent,
     JSON,
@@ -91,12 +111,22 @@ describe("Apps Script bridge (Code.gs run against a fake Drive)", () => {
   it("only crawls an allowed root", () => {
     expect(call({ action: "crawl", id: "s1", token: "tok123" }).error).toMatch(/allowed root/);
   });
-  it("exports big Google Docs through the doc's own export link, whole or in slices", () => {
+  it("exports big Google Docs through the doc's own export link, whole or in slices of ONE export", () => {
     const whole = call({ action: "docx", id: "bigdoc", token: "tok123" });
-    expect(whole).toMatchObject({ name: "Big batch.docx", size: 25, offset: 0 });
-    expect([...Buffer.from(whole.b64, "base64")]).toHaveLength(25);
-    const part = call({ action: "docx", id: "bigdoc", token: "tok123", offset: "20", len: "10" });
-    expect([...Buffer.from(part.b64, "base64")]).toEqual([20, 21, 22, 23, 24]);
+    expect(whole).toMatchObject({ name: "Big batch.docx", offset: 0 });
+    expect(Buffer.from(whole.b64, "base64")).toHaveLength(whole.size);
+    // in slices: every slice comes from the same export (the temporary copy), so the pieces fit together
+    const got: number[] = [];
+    let size = Infinity;
+    while (got.length < size) {
+      const r = call({ action: "docx", id: "bigdoc", token: "tok123", offset: String(got.length), len: "10" });
+      size = r.size;
+      got.push(...Buffer.from(r.b64, "base64"));
+    }
+    expect(got).toEqual(Array.from({ length: size }, (_, i) => i));
+    expect(trashed).toEqual(["tmp1"]); // the temporary copy is trashed after the last slice
+    // a slice without the first one (expired / never started) is refused, not stitched from another export
+    expect(call({ action: "docx", id: "bigdoc", token: "tok123", offset: "10", len: "10" }).error).toMatch(/expired/);
   });
 
   it("Drive errors come back as Google's plain message, not raw JSON", () => {
