@@ -7,7 +7,7 @@ import { buildPack, type PackField } from "@/lib/listing/builders";
 import { effectivePrice } from "@/lib/listing/gate";
 import { platformPhotos } from "@/lib/photos";
 import { signLink } from "@/lib/secrets";
-import { FIRSTDIBS_CATEGORY_BY_COUNTRY, firstdibsCategoryFor, PLATFORM_INFO, type Platform } from "@/config/business";
+import { CHAIRISH_DEFAULTS, chairishFitsInBox, FIRSTDIBS_CATEGORY_BY_COUNTRY, firstdibsCategoryFor, PLATFORM_INFO, type Platform } from "@/config/business";
 
 /** The extension asks for its next job and gets everything needed to fill the form. */
 export async function POST(req: Request) {
@@ -55,6 +55,9 @@ export async function POST(req: Request) {
       category: job.platform === "1stdibs" ? firstdibsCategoryFor(view.rec.country, conn.meta.categoryMap ?? FIRSTDIBS_CATEGORY_BY_COUNTRY) : null,
       country: view.rec.country,
       quantity: 1,
+      chairish: job.platform === "chairish"
+        ? { reservePct: CHAIRISH_DEFAULTS.reserveDiscountPct, tradePct: CHAIRISH_DEFAULTS.tradeDiscountPct, fitsInBox: chairishFitsInBox(view.rec.widthIn, view.rec.lengthIn) }
+        : null,
       photos,
     },
     settings: {

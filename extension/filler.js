@@ -319,13 +319,49 @@
 
   // ---------- platform extras ----------
 
-  async function chairishExtras() {
-    // business rules carried over from the team's Chairish extension
-    clickByText("label, [role='radio'], button", /^i don.?t know$/); // Prop 65
+  /** Tick a radio by its id on Chairish's form, else by its label text. True when it ends up ticked. */
+  async function tick(id, re) {
+    const el = document.getElementById(id) || controls().find((c) => c.type === "radio" && re.test(labelTextFor(c)));
+    if (el) {
+      if (!el.checked) {
+        el.scrollIntoView?.({ block: "center" });
+        el.click();
+        await sleep(300);
+      }
+      if (el.checked) return true;
+    }
+    return clickByText("label, [role='radio'], button", re);
+  }
+
+  /** Pick an option like "10%" in a percentage dropdown (Reserve Discount, Trade Discount). */
+  function pickPct(id, labelRe, pct) {
+    const el = document.getElementById(id) || controls().find((c) => c.tagName === "SELECT" && labelRe.test(labelTextFor(c)));
+    if (!el || el.tagName !== "SELECT") return false;
+    const o = Array.from(el.options).find((x) => x.text.replace(/\s/g, "") === `${pct}%` || Number(x.value) === pct || x.value === `${pct}%`);
+    if (!o) return false;
+    if (el.value !== o.value) {
+      el.value = o.value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    return true;
+  }
+
+  async function chairishExtras(listing, filled, missing) {
+    const c = listing.chairish || { reservePct: 10, tradePct: 20, fitsInBox: true };
+    const step = async (ok, label) => (ok ? filled : missing).push(label);
+    await step(await tick("id_requires_prop_65_warning_2", /^i don.?t know/), "Prop 65: I don't know");
+    await step(await tick("id_should_chairish_handle_shipping_1", /arrange my own shipping/), "Shipping: arrange my own");
+    await sleep(500); // the size and charge questions appear after the shipping choice
+    await step(
+      c.fitsInBox ? await tick("id_does_fit_in_box_0", /^fits into a box/) : await tick("id_does_fit_in_box_1", /^too big to fit into a box/),
+      c.fitsInBox ? "Size: fits into a box" : "Size: too big to fit into a box",
+    );
     await sleep(300);
-    clickByText("label, [role='radio'], button", /arrange my own shipping/);
-    await sleep(600);
-    clickByText("label, [role='radio'], button", /i will offer free shipping/);
+    await step(await tick("", /^i will offer free shipping/), "Free shipping");
+    // discounts last: Chairish works them out from the asking price
+    await step(pickPct("id_reserve_price_pct_off_select", /reserve/, c.reservePct), `Reserve discount ${c.reservePct}%`);
+    await step(pickPct("id_trade_discount_percent_select", /trade|net/, c.tradePct), `Trade discount ${c.tradePct}%`);
   }
 
   async function firstdibsExtras(listing) {
@@ -487,7 +523,7 @@
       else missing.push(f.label);
       await sleep(120);
     }
-    if (platform === "chairish") await chairishExtras();
+    if (platform === "chairish") await chairishExtras(listing, filled, missing);
     if (platform === "1stdibs") await firstdibsExtras(listing);
 
     const ph = await attachPhotos(listing.photos);

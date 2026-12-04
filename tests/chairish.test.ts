@@ -30,3 +30,12 @@ describe("Chairish pick lists", () => {
     expect(chairishCategory(rec({}))[0]).toBe("Area Rugs");
   });
 });
+
+import { chairishFitsInBox } from "@/config/business";
+describe("Chairish box size", () => {
+  it("a rolled rug's package is as long as its shorter side", () => {
+    expect(chairishFitsInBox(96, 120)).toBe(true); // 8x10 rolls to 96"
+    expect(chairishFitsInBox(120, 168)).toBe(false); // 10x14 rolls to 120"
+    expect(chairishFitsInBox(null, null)).toBe(true);
+  });
+});

@@ -115,6 +115,9 @@ describe("extension form filler", () => {
       <label><input type="radio" name="p65" id="p65"> I don't know</label>
       <label><input type="radio" name="ship" id="own"> Arrange my own shipping</label>
       <label><input type="radio" name="free" id="free"> I will offer free shipping</label>
+      <label><input type="radio" name="box" id="id_does_fit_in_box_0"> Fits into a box</label>
+      <label>Set reserve <select id="id_reserve_price_pct_off_select"><option>0%</option><option>10%</option></select></label>
+      <label>Set net <select id="id_trade_discount_percent_select"><option>0%</option><option>20%</option></select></label>
       <input type="file" accept="image/jpeg">
       <button type="button" id="pub">Publish</button>`);
     document.getElementById("pub")!.addEventListener("click", () => history.pushState({}, "", "/product/999"));
@@ -310,5 +313,48 @@ describe("extension form filler", () => {
     const res = await f.fillListing({ job: job("1stdibs"), listing: { priceOnRequest: false, price: 1, photos, fields: [{ key: "color", label: "Color", value: "Red" }] }, settings: { selectors: {}, autoSubmit: false } });
     expect(res.message).toMatch(/Pick from the list: Color/);
     expect((document.getElementById("c") as HTMLInputElement).value).toBe("");
+  }, 20000);
+  it("Chairish shipping and pricing: own shipping, fits in a box, free shipping, reserve 10%, trade 20%", async () => {
+    const f = load(`
+      <input id="id_title" type="text">
+      <label><input type="radio" name="requires_prop_65_warning" id="id_requires_prop_65_warning_0"> Yes</label>
+      <label><input type="radio" name="requires_prop_65_warning" id="id_requires_prop_65_warning_2"> I don't know</label>
+      <label for="id_should_chairish_handle_shipping_0">Have Chairish arrange shipping</label><input type="radio" name="s" id="id_should_chairish_handle_shipping_0" checked>
+      <label for="id_should_chairish_handle_shipping_1">Arrange my own shipping Contiguous United States Only</label><input type="radio" name="s" id="id_should_chairish_handle_shipping_1">
+      <div id="after" hidden>
+        <label for="id_does_fit_in_box_0">Fits into a box</label><input type="radio" name="b" id="id_does_fit_in_box_0">
+        <label for="id_does_fit_in_box_1">Too big to fit into a box</label><input type="radio" name="b" id="id_does_fit_in_box_1">
+        <label><input type="radio" name="charge" id="free"> I will offer free shipping</label>
+        <label><input type="radio" name="charge" id="charge"> I will charge for shipping</label>
+      </div>
+      <label for="id_price">Asking price</label><input id="id_price" type="number">
+      <label for="id_reserve_price_pct_off_select">Set reserve</label><select id="id_reserve_price_pct_off_select"><option value="0">0%</option><option value="5">5%</option><option value="10">10%</option><option value="15">15%</option></select>
+      <label for="id_trade_discount_percent_select">Set net</label><select id="id_trade_discount_percent_select"><option value="0">0%</option><option value="15">15%</option><option value="20">20%</option></select>
+      <input type="file" accept="image/*" multiple>`);
+    // the size and charge questions only appear once "arrange my own shipping" is chosen
+    document.getElementById("id_should_chairish_handle_shipping_1")!.addEventListener("click", () => (document.getElementById("after")!.hidden = false));
+    const changed = vi.fn();
+    document.getElementById("id_reserve_price_pct_off_select")!.addEventListener("change", changed);
+    const res = await f.fillListing({
+      job: job("chairish"),
+      listing: { priceOnRequest: false, price: 26800, photos, fields: [{ key: "price", label: "Price", value: "26800" }], chairish: { reservePct: 10, tradePct: 20, fitsInBox: true } },
+      settings: { selectors: {}, autoSubmit: false },
+    });
+    const checked = (id: string) => (document.getElementById(id) as HTMLInputElement).checked;
+    expect(checked("id_requires_prop_65_warning_2")).toBe(true);
+    expect(checked("id_should_chairish_handle_shipping_1")).toBe(true);
+    expect(checked("id_does_fit_in_box_0")).toBe(true);
+    expect(checked("free")).toBe(true);
+    expect((document.getElementById("id_reserve_price_pct_off_select") as HTMLSelectElement).value).toBe("10");
+    expect((document.getElementById("id_trade_discount_percent_select") as HTMLSelectElement).value).toBe("20");
+    expect(changed).toHaveBeenCalled();
+    expect(res.message).not.toMatch(/Fill by hand/);
+  }, 20000);
+
+  it("Chairish: a rug wider than 108\" on both sides is too big for a box", async () => {
+    const f = load(`<label for="id_does_fit_in_box_0">Fits into a box</label><input type="radio" name="b" id="id_does_fit_in_box_0">
+      <label for="id_does_fit_in_box_1">Too big to fit into a box</label><input type="radio" name="b" id="id_does_fit_in_box_1"><input type="file" accept="image/*" multiple>`);
+    await f.fillListing({ job: job("chairish"), listing: { priceOnRequest: false, price: 1, photos, fields: [], chairish: { reservePct: 10, tradePct: 20, fitsInBox: false } }, settings: { selectors: {}, autoSubmit: false } });
+    expect((document.getElementById("id_does_fit_in_box_1") as HTMLInputElement).checked).toBe(true);
   }, 20000);
 });

@@ -40,7 +40,20 @@ export const CHAIRISH_DEFAULTS = {
   shippingMethod: "Arrange my own shipping",
   shippingOffer: "I will offer free shipping",
   heightIn: "0.5",
+  /** Reserve: offers at or above (price − 10%) are accepted automatically. */
+  reserveDiscountPct: 10,
+  /** Trade discount shown to registered design professionals. */
+  tradeDiscountPct: 20,
 };
+
+/**
+ * Chairish's "fits into a box" limit is 108" in length. A rug ships rolled, so the package is as long as the rug's
+ * shorter side; anything wider than 108" on both sides is "too big to fit into a box".
+ */
+export function chairishFitsInBox(widthIn: number | null, lengthIn: number | null): boolean {
+  if (!widthIn || !lengthIn) return true;
+  return Math.min(widthIn, lengthIn) <= 108;
+}
 
 /** Fallback Etsy tags used to top up to exactly 13. Each must be under 17 characters. */
 export const ETSY_FALLBACK_TAGS = [

@@ -1,6 +1,7 @@
 import {
   BRAND,
   CHAIRISH_DEFAULTS,
+  chairishFitsInBox,
   ETSY_FALLBACK_TAGS,
   ETSY_SHIPPING_LINES,
   PLATFORM_INFO,
@@ -179,7 +180,8 @@ function buildChairish(r: SkuRecord, price: number | null): ListingPack {
       },
       { key: "price", label: "Asking price (USD)", value: priceText(r, price, "chairish") },
       { key: "sku", label: "SKU", value: r.sku },
-      { key: "shipping", label: "Shipping", value: `${CHAIRISH_DEFAULTS.shippingMethod}; ${CHAIRISH_DEFAULTS.shippingOffer}` },
+      { key: "shipping", label: "Shipping", value: `${CHAIRISH_DEFAULTS.shippingMethod}; ${chairishFitsInBox(r.widthIn, r.lengthIn) ? "fits into a box" : "too big to fit into a box"}; ${CHAIRISH_DEFAULTS.shippingOffer}` },
+      { key: "discounts", label: "Reserve / trade discount", value: `Reserve ${CHAIRISH_DEFAULTS.reserveDiscountPct}%, trade ${CHAIRISH_DEFAULTS.tradeDiscountPct}%` },
     ],
   };
 }
