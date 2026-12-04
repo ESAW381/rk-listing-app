@@ -64,7 +64,7 @@ function fakeFetch(url: string, opts?: { headers?: Record<string, string> }) {
   return resp(200, { name: n.name, mimeType: n.mimeType });
 }
 
-function loadScript(token = "tok123") {
+function loadScript(token = "tok123", opts: { noCreate?: boolean } = {}) {
   const code = fs.readFileSync(path.join(__dirname, "../drive-bridge/Code.gs"), "utf8").replace("PASTE_TOKEN_HERE", token);
   const cache = new Map<string, string>();
   const ctx = vm.createContext({
@@ -78,6 +78,7 @@ function loadScript(token = "tok123") {
     DriveApp: {
       getFolderById: (id: string) => ({ getName: () => nodes.find((n) => n.id === id)!.name }),
       createFile: (blob: { getBytes: () => number[] }) => {
+        if (opts.noCreate) throw new Error("You do not have permission to call DriveApp.createFile.");
         const id = `tmp${temps.size + 1}`;
         temps.set(id, blob.getBytes());
         return { getId: () => id };
@@ -127,6 +128,12 @@ describe("Apps Script bridge (Code.gs run against a fake Drive)", () => {
     expect(trashed).toEqual(["tmp1"]); // the temporary copy is trashed after the last slice
     // a slice without the first one (expired / never started) is refused, not stitched from another export
     expect(call({ action: "docx", id: "bigdoc", token: "tok123", offset: "10", len: "10" }).error).toMatch(/expired/);
+  });
+
+  it("without permission to make the temporary copy, a big doc comes back whole in one answer", () => {
+    const call2 = loadScript("tok123", { noCreate: true });
+    const r = call2({ action: "docx", id: "bigdoc", token: "tok123", offset: "0", len: "10" });
+    expect(Buffer.from(r.b64, "base64")).toHaveLength(r.size);
   });
 
   it("Drive errors come back as Google's plain message, not raw JSON", () => {

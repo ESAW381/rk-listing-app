@@ -23,7 +23,7 @@ export function bridgeDrive(url: string, token: string): DriveApi {
     if (body.error) {
       if (body.error === "unauthorized") throw new Error("Drive bridge rejected the token: the token saved in Settings must match TOKEN in the script.");
       if (/do not have permission to call/i.test(body.error))
-        throw new Error("the bridge script needs one more Google permission. In the script editor, pick doGet in the function list at the top, press Run, then Review permissions → your account → Advanced → Go to project → Allow. Then Deploy → Manage deployments → ✎ Edit → New version → Deploy, and try again.");
+        throw new Error("the bridge script needs one more Google permission. Paste the latest script (Settings → Google Drive → Copy script, keep your TOKEN and ROOTS lines), pick authorizeDrive in the function list at the top of the editor, press Run, then Review permissions → your account → Advanced → Go to project → Allow (allow pop-ups for script.google.com if nothing opens). Then Deploy → Manage deployments → ✎ Edit → New version → Deploy, and try again.");
       throw new Error(`Drive bridge: ${body.error}`);
     }
     return body;

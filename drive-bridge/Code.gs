@@ -189,9 +189,24 @@ function docx_(id, offset, len) {
   if (!len || bytes.length <= len) return { name: name, size: bytes.length, offset: 0, b64: Utilities.base64Encode(bytes) };
 
   dropTemp_(cache, key); // an unfinished earlier import of the same doc
-  var copy = DriveApp.createFile(blob.setName('rk-bridge-temp-' + id + '.docx'));
+  var copy;
+  try {
+    copy = DriveApp.createFile(blob.setName('rk-bridge-temp-' + id + '.docx'));
+  } catch (e) {
+    // no permission to create the temporary copy yet (run authorizeDrive once): send the whole file in one answer
+    return { name: name, size: bytes.length, offset: 0, b64: Utilities.base64Encode(bytes) };
+  }
   cache.put(key, JSON.stringify({ file: copy.getId(), size: bytes.length, name: name }), 3600);
   return { name: name, size: bytes.length, offset: 0, b64: Utilities.base64Encode(bytes.slice(0, len)) };
+}
+
+/**
+ * Run this once from the editor (pick "authorizeDrive" in the function list, press Run) to give the bridge
+ * permission to make the temporary copy big batch docs need. It creates a tiny file and trashes it straight away.
+ */
+function authorizeDrive() {
+  DriveApp.createFile('rk-bridge-permission-check.txt', 'ok').setTrashed(true);
+  Logger.log('Drive permission OK. Now: Deploy → Manage deployments → Edit → New version → Deploy.');
 }
 
 function dropTemp_(cache, key) {
