@@ -3,6 +3,17 @@
  * Anything marked TODO is a placeholder the team should confirm.
  */
 
+/**
+ * How photos are prepared per marketplace. 1stDibs rejects the 16–22 MB masters, so it gets the masters
+ * themselves (not Drive's thumbnails) resized to fit inside 2500 × 2500 px as high-quality JPEG.
+ */
+export type PhotoProfile = { maxPx: number; quality: number; fromOriginal: boolean };
+export const PHOTO_PROFILES: Partial<Record<string, PhotoProfile>> & { default: PhotoProfile } = {
+  default: { maxPx: 3000, quality: 88, fromOriginal: false },
+  "1stdibs": { maxPx: 2500, quality: 92, fromOriginal: true },
+};
+export const photoProfile = (platform: string): PhotoProfile => PHOTO_PROFILES[platform] ?? PHOTO_PROFILES.default;
+
 export const PLATFORMS = ["1stdibs", "chairish", "etsy", "amazon", "wayfair"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 

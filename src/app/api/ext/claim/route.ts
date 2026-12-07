@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   const origin = process.env.APP_URL ?? new URL(req.url).origin;
   const photos = platformPhotos(view.state.media, job.platform).map((p, i) => {
     const { e, s } = signLink(p.id, 2 * 3600);
-    return { name: `${job.sku}_${String(i + 1).padStart(2, "0")}.jpg`, url: `${origin}/api/public/img/${p.id}?e=${e}&s=${s}` };
+    return { name: `${job.sku}_${String(i + 1).padStart(2, "0")}.jpg`, url: `${origin}/api/public/img/${p.id}?e=${e}&s=${s}&p=${job.platform}` };
   });
   return NextResponse.json({
     ok: true,

@@ -114,7 +114,11 @@ export function UploadPanel(p: Props) {
       ok: true,
       message: `Listing copied.${p.newListingUrl ? (tab ? ` ${p.label} opened in a new tab.` : ` Chrome blocked the new tab; allow pop-ups for this site, or open ${p.label} yourself.`) : ` Add the ${p.label} "new listing" page in Settings to open it automatically.`} Paste the fields, add the photos, publish, then press Mark as uploaded below.`,
     });
-    // photos: build the zip with a visible progress state, then save it
+    downloadPhotos();
+  }
+
+  // photos: build the zip (resized to this marketplace's size) with a visible progress state, then save it
+  function downloadPhotos() {
     setPhotoState("building");
     fetch(`/api/photos/${p.sku}/${p.platform}`)
       .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
@@ -177,6 +181,17 @@ export function UploadPanel(p: Props) {
             <button type="button" className="btn-secondary-sm" disabled={blocked} onClick={openManual}>
               Open {p.label} &amp; copy (by hand)
             </button>
+            {p.platform === "1stdibs" && (
+              <button
+                type="button"
+                className="btn-ghost-sm"
+                disabled={photoState === "building"}
+                onClick={downloadPhotos}
+                title="The original photos, resized to fit 2500 × 2500 px (proportions kept), as high-quality JPEGs"
+              >
+                {photoState === "building" ? "Resizing photos…" : "Resize photos for 1stDibs (2500 px JPEG)"}
+              </button>
+            )}
           </>
         )}
 
@@ -234,8 +249,11 @@ export function UploadPanel(p: Props) {
       )}
       {photoState && (
         <p className={`text-sm ${photoState === "error" ? "text-red-700" : "text-zinc-600"}`} aria-live="polite">
-          {photoState === "building" && <>Preparing {p.photoCount} photos for download… <span className="text-zinc-400">(about 20–40 seconds)</span></>}
-          {photoState === "done" && <>✓ Photos downloaded ({p.photoCount}).</>}
+          {photoState === "building" &&
+            (p.platform === "1stdibs"
+              ? <>Resizing {p.photoCount} original photos to fit 2500 × 2500 px… <span className="text-zinc-400">(about a minute)</span></>
+              : <>Preparing {p.photoCount} photos for download… <span className="text-zinc-400">(about 20–40 seconds)</span></>)}
+          {photoState === "done" && (p.platform === "1stdibs" ? <>✓ {p.photoCount} photos resized to fit 2500 × 2500 px (JPEG) and downloaded.</> : <>✓ Photos downloaded ({p.photoCount}).</>)}
           {photoState === "error" && <>Photo download failed. Try again, or use the Photos section above.</>}
         </p>
       )}
