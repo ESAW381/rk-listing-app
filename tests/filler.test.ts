@@ -387,4 +387,14 @@ describe("extension form filler", () => {
     await g.fillListing({ job: job("chairish"), listing: { priceOnRequest: false, price: 1, photos, fields: [], chairish: { reservePct: 10, tradePct: 20, fitsInBox: true, used: false } }, settings: { selectors: {}, autoSubmit: false } });
     expect([on("t2"), on("o1"), on("i1")]).toEqual([true, false, false]);
   }, 30000);
+  it("Chairish's real Period Made list (from the live form)", async () => {
+    const real = ["Choose Period Made", "Not Yet Made - Made To Order", "2020s", "2010s", "2000 - 2009", "1990s", "1980s", "1970s", "1960s", "1950s", "1940s", "1930s", "1920s", "1910s", "1900 - 1909", "Early 21st Century", "Late 20th Century", "Mid 20th Century", "Early 20th Century", "Late 19th Century", "Mid 19th Century", "Early 19th Century", "Late 18th Century", "Mid 18th Century", "Early 18th Century"];
+    const cases: [string, string][] = [["1950s", "1950s"], ["2020s", "2020s"], ["1900s", "1900 - 1909"], ["1920-1949", "1920s"], ["1850s", "Mid 19th Century"], ["1870s", "Late 19th Century"], ["1720s", "Early 18th Century"]];
+    for (const [value, expected] of cases) {
+      const f = load(`<label for="id_period_made">Period Made</label><select id="id_period_made">${real.map((t, i) => `<option value="${i}">${t}</option>`).join("")}</select><input type="file" accept="image/*" multiple>`);
+      await f.fillListing({ job: job("chairish"), listing: { priceOnRequest: false, price: 1, photos, fields: [{ key: "period", label: "Period made", value }] }, settings: { selectors: {}, autoSubmit: false } });
+      const sel = document.getElementById("id_period_made") as HTMLSelectElement;
+      expect([value, sel.options[sel.selectedIndex].text]).toEqual([value, expected]);
+    }
+  }, 60000);
 });
