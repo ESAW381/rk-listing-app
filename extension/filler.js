@@ -179,10 +179,17 @@
     if (byRange) return byRange;
     const dec = list.find((o) => new RegExp(`\\b${Math.floor(year / 10) * 10}s\\b`).test(o.text));
     if (dec) return dec;
-    const c = Math.floor((year - 1) / 100) + 1;
-    const ord = c === 21 ? "21st" : `${c}th`;
+    // centuries: a year's century is (year / 100) + 1 here, as Chairish counts 1850 as "Mid 19th Century"
+    const c = Math.floor(year / 100) + 1;
+    const ord = c % 10 === 1 && c !== 11 ? `${c}st` : c % 10 === 2 && c !== 12 ? `${c}nd` : c % 10 === 3 && c !== 13 ? `${c}rd` : `${c}th`;
     const part = year % 100 < 34 ? "early" : year % 100 < 67 ? "mid" : "late";
-    return list.find((o) => new RegExp(`^${part}[- ]${ord} century`, "i").test(o.text.trim())) || list.find((o) => new RegExp(`^${ord} century`, "i").test(o.text.trim())) || null;
+    return (
+      list.find((o) => new RegExp(`^${part}[- ]${ord} century`, "i").test(o.text.trim())) ||
+      list.find((o) => new RegExp(`^${ord} century`, "i").test(o.text.trim())) ||
+      // very old pieces: an "…and earlier" / "pre-1800" style option
+      list.find((o) => /earlier|^pre[- ]?\d|^before/i.test(o.text.trim()) && Number((o.text.match(/(\d{4})/) || [0, 9999])[1]) >= year) ||
+      null
+    );
   }
 
   // ---------- pick-from-list fields (Chairish's category / brand / styles / materials / colors) ----------
@@ -350,6 +357,15 @@
   async function chairishExtras(listing, filled, missing) {
     const c = listing.chairish || { reservePct: 10, tradePct: 20, fitsInBox: true };
     const step = async (ok, label) => (ok ? filled : missing).push(label);
+    // condition: vintage/antique rugs (years in Circa, or Antique/Vintage in the title) vs new ones
+    if (typeof c.used === "boolean") {
+      await step(await tick("", c.used ? /^vintage\s*\/\s*antique/ : /^not used/), c.used ? "Type: Vintage / Antique / Used" : "Type: Not Used");
+      if (c.used) {
+        await sleep(300); // the condition questions appear after the type
+        await step(await tick("", /^original condition unaltered/), "Original condition unaltered");
+        await step(await tick("", /^some imperfections/), "Some imperfections");
+      }
+    }
     await step(await tick("id_requires_prop_65_warning_2", /^i don.?t know/), "Prop 65: I don't know");
     await step(await tick("id_should_chairish_handle_shipping_1", /arrange my own shipping/), "Shipping: arrange my own");
     await sleep(500); // the size and charge questions appear after the shipping choice

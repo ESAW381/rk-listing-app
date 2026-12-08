@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { chairishAge } from "@/lib/listing/chairish";
 import { extMember, unauthorized } from "@/lib/ext/auth";
 import { claim, EXTENSION_PLATFORMS, finish } from "@/lib/jobs";
 import { getConnection } from "@/lib/connections";
@@ -56,7 +57,12 @@ export async function POST(req: Request) {
       country: view.rec.country,
       quantity: 1,
       chairish: job.platform === "chairish"
-        ? { reservePct: CHAIRISH_DEFAULTS.reserveDiscountPct, tradePct: CHAIRISH_DEFAULTS.tradeDiscountPct, fitsInBox: chairishFitsInBox(view.rec.widthIn, view.rec.lengthIn) }
+        ? {
+            reservePct: CHAIRISH_DEFAULTS.reserveDiscountPct,
+            tradePct: CHAIRISH_DEFAULTS.tradeDiscountPct,
+            fitsInBox: chairishFitsInBox(view.rec.widthIn, view.rec.lengthIn),
+            used: chairishAge(view.rec).used,
+          }
         : null,
       photos,
     },

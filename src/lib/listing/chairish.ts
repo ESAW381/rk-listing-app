@@ -117,6 +117,20 @@ export function chairishCategory(r: SkuRecord): string[] {
   return runner ? ["Runners", "Runner Rugs", "Area Rugs", "Rugs"] : ["Area Rugs", "Rugs", "Rugs & Carpets"];
 }
 
+/**
+ * Age, from the doc's Circa: a year range (e.g. "1950-1959") or "Antique"/"Vintage" in the title means a
+ * vintage/antique rug, and Period Made is that decade ("1950s"; a wider range like "1920-1949" is matched by its
+ * start, a 19th-century decade by "Mid 19th Century" etc. on the page). Anything else ("New") is a modern rug: 2020s.
+ */
+export function chairishAge(r: SkuRecord): { used: boolean; period: string } {
+  const circa = (r.circa ?? "").trim();
+  const years = /\d{4}/.test(circa) && !/new/i.test(circa);
+  const used = years || /\b(antique|vintage)\b/i.test(r.thirdPartyTitle ?? "");
+  if (!used) return { used: false, period: "2020s" };
+  const decade = circa.match(/^(\d{3})0\s*-\s*\1\d$/);
+  return { used: true, period: decade ? `${decade[1]}0s` : circa };
+}
+
 export function chairishPicks(r: SkuRecord) {
   const colors = uniq(r.colors ?? []);
   return {

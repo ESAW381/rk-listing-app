@@ -47,3 +47,17 @@ describe("1stDibs category from country", () => {
     expect(firstdibsCategoryFor(" india ")).toBe("India");
   });
 });
+
+import { chairishAge } from "@/lib/listing/chairish";
+describe("Chairish age from Circa", () => {
+  const r2 = (circa: string, title = "") => ({ circa, thirdPartyTitle: title }) as SkuRecord;
+  it("years in Circa: vintage/antique, period is that decade", () => {
+    expect(chairishAge(r2("1950-1959", "Vintage Moroccan Berber Rug"))).toEqual({ used: true, period: "1950s" });
+    expect(chairishAge(r2("1850-1859", "Antique French Aubusson Rug"))).toEqual({ used: true, period: "1850s" });
+    expect(chairishAge(r2("1920-1949", "Antique Dutch Art Deco Rug"))).toEqual({ used: true, period: "1920-1949" });
+  });
+  it("New, or no years and no antique/vintage in the title: modern, 2020s", () => {
+    expect(chairishAge(r2("New", "Contemporary Geometric Wool Rug"))).toEqual({ used: false, period: "2020s" });
+    expect(chairishAge(r2("", "Mid-Century Modern Style Rug"))).toEqual({ used: false, period: "2020s" });
+  });
+});

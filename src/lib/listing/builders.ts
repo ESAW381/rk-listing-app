@@ -9,7 +9,7 @@ import {
   type Platform,
 } from "@/config/business";
 import type { SkuRecord } from "../doc/normalize";
-import { chairishPicks, type Pick } from "./chairish";
+import { chairishAge, chairishPicks, type Pick } from "./chairish";
 
 export type PackField = {
   key: string;
@@ -147,8 +147,7 @@ function buildChairish(r: SkuRecord, price: number | null): ListingPack {
   ];
   const desc = splitDescription(r.description);
   const condition = desc.sections.find((s) => /condition/i.test(s.heading))?.body ?? "";
-  const decade = circaDecade(r.circa);
-  const year = /^\d{4}s$/.test(decade) ? decade.slice(0, 4) : "";
+  const age = chairishAge(r);
   const dominant = r.colors[0] ?? "";
   if (/polychromatic/i.test(dominant)) warnings.push('Color is "Polychromatic": pick the closest Chairish dominant color by eye.');
   const picks = chairishPicks(r);
@@ -169,8 +168,14 @@ function buildChairish(r: SkuRecord, price: number | null): ListingPack {
       { key: "width", label: "Width (in)", value: String(r.widthIn ?? "") },
       { key: "depth", label: "Depth (in)", value: String(r.lengthIn ?? "") },
       { key: "height", label: "Height (in)", value: CHAIRISH_DEFAULTS.heightIn },
-      { key: "period", label: "Period made", value: decade },
-      { key: "year", label: "Year made", value: year, hint: year ? "Start of the decade; adjust if known" : undefined },
+      { key: "period", label: "Period made", value: age.period, hint: age.used ? undefined : "No years in Circa and not antique/vintage: a modern rug" },
+      { key: "itemType", label: "Type of item", value: age.used ? "Vintage / Antique / Used" : "Not Used" },
+      ...(age.used
+        ? [
+            { key: "originalCondition", label: "Original condition", value: "Original Condition Unaltered" },
+            { key: "imperfections", label: "Imperfections", value: "Some Imperfections" },
+          ]
+        : []),
       {
         key: "condition",
         label: "Condition details",

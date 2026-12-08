@@ -358,4 +358,33 @@ describe("extension form filler", () => {
     await f.fillListing({ job: job("chairish"), listing: { priceOnRequest: false, price: 1, photos, fields: [], chairish: { reservePct: 10, tradePct: 20, fitsInBox: false } }, settings: { selectors: {}, autoSubmit: false } });
     expect((document.getElementById("id_does_fit_in_box_1") as HTMLInputElement).checked).toBe(true);
   }, 20000);
+  it("Chairish Period Made: decades, wider ranges, centuries and 2020s for modern rugs", async () => {
+    const f = load(`<select id="p"><option value="">Choose</option>
+      <option>2020s</option><option>2010s</option><option>1950s</option><option>1920s</option><option>1910s</option>
+      <option>Late 19th Century</option><option>Mid 19th Century</option><option>Early 19th Century</option>
+      <option>Late 18th Century</option><option>Mid 18th Century</option><option>Early 18th Century</option><option>17th Century and Earlier</option></select>`) as FillerApi & { periodOption: (o: HTMLOptionsCollection, v: string) => HTMLOptionElement | null };
+    const opts = (document.getElementById("p") as HTMLSelectElement).options;
+    const pick = (v: string) => f.periodOption(opts, v)?.text;
+    expect(pick("1920-1949")).toBe("1920s");
+    expect(pick("1850s")).toBe("Mid 19th Century");
+    expect(pick("1870s")).toBe("Late 19th Century");
+    expect(pick("1720s")).toBe("Early 18th Century");
+    expect(pick("1560s")).toBe("17th Century and Earlier");
+  });
+
+  it("Chairish condition: vintage rugs get Vintage / Antique / Used, Original Condition Unaltered, Some Imperfections", async () => {
+    const radios = `
+      <label><input type="radio" name="t" id="t1"> Vintage / Antique / Used</label><label><input type="radio" name="t" id="t2"> Not Used</label>
+      <label><input type="radio" name="o" id="o1"> Original Condition Unaltered The item might be used, but the design and finish haven't changed since it was made.</label>
+      <label><input type="radio" name="o" id="o2"> Restored Repairs have been made</label>
+      <label><input type="radio" name="i" id="i1"> Some Imperfections The item may have signs of aging</label>
+      <label><input type="radio" name="i" id="i2"> Needs Restoration</label><input type="file" accept="image/*" multiple>`;
+    const f = load(radios);
+    await f.fillListing({ job: job("chairish"), listing: { priceOnRequest: false, price: 1, photos, fields: [], chairish: { reservePct: 10, tradePct: 20, fitsInBox: true, used: true } }, settings: { selectors: {}, autoSubmit: false } });
+    const on = (id: string) => (document.getElementById(id) as HTMLInputElement).checked;
+    expect([on("t1"), on("o1"), on("i1")]).toEqual([true, true, true]);
+    const g = load(radios);
+    await g.fillListing({ job: job("chairish"), listing: { priceOnRequest: false, price: 1, photos, fields: [], chairish: { reservePct: 10, tradePct: 20, fitsInBox: true, used: false } }, settings: { selectors: {}, autoSubmit: false } });
+    expect([on("t2"), on("o1"), on("i1")]).toEqual([true, false, false]);
+  }, 30000);
 });
