@@ -14,8 +14,8 @@ export default async function Home() {
     <div className="space-y-8">
       <section className="grid gap-4 md:grid-cols-2">
         <div className="card p-5">
-          <h2 className="font-semibold">1. Import a batch doc</h2>
-          <p className="mt-1 text-sm text-zinc-600">Every SKU is read, checked and matched to its photos in Drive. Re-importing the same doc updates it.</p>
+          <h2 className="font-semibold">1. Import batch docs</h2>
+          <p className="mt-1 text-sm text-zinc-600">Import one doc or several at once. Every SKU is read, checked and matched to its photos in Drive; re-importing a doc updates it.</p>
           <ImportForm />
         </div>
         <div className="card p-5">
