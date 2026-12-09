@@ -29,7 +29,7 @@ describe.skipIf(!run)("database flow", () => {
   beforeAll(async () => {
     process.env.DRIVE_MASTER_FOLDER_ID = "master";
     const db = sql();
-    await db`truncate batches, skus, drive_index, sku_media, price_approvals, flag_resolutions, platform_status, overrides, events, app_state, connections, upload_jobs restart identity cascade`;
+    await db`truncate batches, skus, doc_uploads, drive_index, sku_media, price_approvals, flag_resolutions, platform_status, overrides, events, app_state, connections, upload_jobs restart identity cascade`;
   });
 
   it("imports the doc, keeping doc order and status-line history", async () => {
@@ -304,7 +304,7 @@ describe.skipIf(!run)("batch refresh and removal", () => {
   beforeAll(async () => {
     process.env.DRIVE_MASTER_FOLDER_ID = "master";
     const db = sql();
-    await db`truncate batches, skus, drive_index, sku_media, price_approvals, flag_resolutions, platform_status, overrides, events, app_state, connections, upload_jobs restart identity cascade`;
+    await db`truncate batches, skus, doc_uploads, drive_index, sku_media, price_approvals, flag_resolutions, platform_status, overrides, events, app_state, connections, upload_jobs restart identity cascade`;
     await repo.importDoc(await parseDocx(fs.readFileSync(fixture)), "batch.docx", "Sajid"); // uploaded file: no Drive link
     batchId = Number((await repo.listBatches()).find((b) => b.sku_count === 13)!.id);
   });
@@ -359,4 +359,40 @@ describe.skipIf(!run)("batch refresh and removal", () => {
     expect(await repo.listBatches()).toHaveLength(2);
     expect((await db`select action from events order by id desc limit 1`)[0].action).toBe("batch_removed");
   });
+});
+
+describe.skipIf(!run)("upload counts from the batch docs", () => {
+  beforeAll(async () => {
+    await sql()`truncate batches, skus, doc_uploads, drive_index, sku_media, price_approvals, flag_resolutions, platform_status, overrides, events, app_state, connections, upload_jobs restart identity cascade`;
+  });
+
+  it("counts each SKU's status line per platform, dated when first seen; edits to the line are followed", async () => {
+    const { uploadStats } = await import("@/lib/doc-uploads");
+    const doc = await parseDocx(fs.readFileSync(fixture));
+    const marked = doc.skus.filter((s) => s.statusLine);
+    const first = await repo.importDoc(doc, "batch.docx", "Sajid");
+    expect(first.newMarks).toBeGreaterThan(0);
+    const a = await uploadStats(30);
+    const expected: Record<string, number> = {};
+    for (const s of doc.skus) for (const m of (await import("@/lib/doc/normalize")).parseStatusLine(s.statusLine)) expected[m.platform] = (expected[m.platform] ?? 0) + 1;
+    expect(a.totals).toEqual(expected);
+    expect(a.days).toHaveLength(1); // all first seen today
+    expect(a.days[0].total).toBe(Object.values(expected).reduce((x, y) => x + y, 0));
+
+    // same doc again: nothing new
+    expect((await repo.importDoc(doc, "batch.docx", "Sajid")).newMarks).toBe(0);
+
+    // the VA adds Etsy to one SKU's line, and the line is taken out of another SKU
+    const unmarked = marked[1];
+    unmarked.statusLine = `${unmarked.statusLine}, Etsy (A)`;
+    const dropped = marked[0];
+    const droppedCount = (await import("@/lib/doc/normalize")).parseStatusLine(dropped.statusLine).length;
+    dropped.statusLine = null;
+    const r = await repo.importDoc(doc, "batch.docx", "Sajid");
+    expect(r.newMarks).toBe(1);
+    const b = await uploadStats(30);
+    expect(Object.values(b.totals).reduce((x, y) => x + y, 0)).toBe(Object.values(expected).reduce((x, y) => x + y, 0) + 1 - droppedCount);
+    const [row] = await sql()`select member from doc_uploads where sku = ${unmarked.sku} and platform = 'etsy'`;
+    expect(row.member).toBe("A");
+  }, 60000);
 });

@@ -144,3 +144,24 @@ create index if not exists upload_jobs_queue on upload_jobs (runner, status, id)
 -- Batch docs imported by Drive link remember the file, so "Refresh data" can re-check it for edits.
 alter table batches add column if not exists source_drive_id text;
 alter table batches add column if not exists checked_at timestamptz;
+
+-- What the batch docs say is uploaded: a SKU's status line ("Chairish (S), Website (S), 1stDibs (S)").
+-- first_seen = when the app first saw that mark (the doc has no dates). backfilled = marks already in the docs
+-- when tracking began, so their date is only "before tracking started".
+create table if not exists doc_uploads (
+  sku         text not null,
+  platform    text not null,
+  member      text,
+  first_seen  timestamptz not null default now(),
+  last_seen   timestamptz not null default now(),
+  removed_at  timestamptz,
+  backfilled  boolean not null default false,
+  primary key (sku, platform)
+);
+create index if not exists doc_uploads_first_seen on doc_uploads (first_seen);
+insert into doc_uploads (sku, platform, member, first_seen, last_seen, backfilled)
+  select s.sku, e->>'platform', e->>'member', s.created_at, now(), true
+  from skus s, jsonb_array_elements(s.record->'statusHistory') e
+  where e->>'platform' is not null
+  on conflict (sku, platform) do nothing;
+insert into app_state (key, value) values ('doc_uploads_since', jsonb_build_object('at', now())) on conflict (key) do nothing;

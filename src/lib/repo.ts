@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import type postgres from "postgres";
 import type { ParsedDoc } from "./doc/parse";
 import { normalizeSku, type SkuRecord } from "./doc/normalize";
 import type { SkuMedia, SkuFolderHit } from "./drive/indexer";
@@ -12,13 +13,14 @@ export async function logEvent(actor: string, action: string, sku: string | null
 
 // ---------------- import ----------------
 
-export type ImportSummary = { batches: number; skus: number; created: number; updated: number; warnings: string[] };
+export type ImportSummary = { batches: number; skus: number; created: number; updated: number; warnings: string[]; newMarks: number };
 
 export async function importDoc(doc: ParsedDoc, fileName: string, actor: string, opts: { driveId?: string } = {}): Promise<ImportSummary> {
   const driveId = opts.driveId ?? null;
   const db = sql();
   let created = 0;
   let updated = 0;
+  let newMarks = 0;
   await db.begin(async (tx) => {
     const batchIds = new Map<string, number>();
     for (const b of doc.batches) {
@@ -52,10 +54,34 @@ export async function importDoc(doc: ParsedDoc, fileName: string, actor: string,
           values (${rec.sku}, ${s.platform}, 'uploaded', ${s.member || "?"}, 'doc')
           on conflict (sku, platform) do nothing`;
       }
+      newMarks += await syncDocUploads(tx, rec.sku, rec.statusHistory);
     }
     await tx`insert into events (sku, actor, action, detail) values (null, ${actor}, 'import_doc', ${tx.json({ fileName, skus: doc.skus.length } as never)})`;
   });
-  return { batches: doc.batches.length, skus: doc.skus.length, created, updated, warnings: doc.warnings };
+  return { batches: doc.batches.length, skus: doc.skus.length, created, updated, warnings: doc.warnings, newMarks };
+}
+
+/**
+ * Keep doc_uploads in step with one SKU's status line: new marks get today's date, marks still there are
+ * touched, marks taken out of the doc are flagged removed (and come back, with their first date, if re-added).
+ * Returns how many marks are new.
+ */
+async function syncDocUploads(tx: postgres.TransactionSql, sku: string, marks: { platform: string; member: string }[]): Promise<number> {
+  let fresh = 0;
+  const keep = [...new Set(marks.map((m) => m.platform))];
+  if (keep.length) {
+    const members = keep.map((p) => marks.find((m) => m.platform === p)?.member || null);
+    const rows = await tx`
+      insert into doc_uploads (sku, platform, member)
+      select ${sku}, p, m from unnest(${keep}::text[], ${members as string[]}::text[]) as t(p, m)
+      on conflict (sku, platform) do update set last_seen = now(), removed_at = null, member = coalesce(excluded.member, doc_uploads.member)
+      returning (xmax = 0) as inserted`;
+    fresh = rows.filter((r) => r.inserted).length;
+  }
+  await tx`
+    update doc_uploads set removed_at = now()
+    where sku = ${sku} and removed_at is null ${keep.length ? tx`and platform not in ${tx(keep)}` : tx``}`;
+  return fresh;
 }
 
 // ---------------- drive ----------------

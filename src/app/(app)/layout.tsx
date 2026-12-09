@@ -18,6 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             Price approvals
             {pending > 0 && <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900">{pending}</span>}
           </Link>
+          <Link href="/uploads" className="text-indigo-100 transition-colors duration-150 hover:text-white">Uploads</Link>
           <Link href="/settings" className="text-indigo-100 transition-colors duration-150 hover:text-white">Settings</Link>
           <div className="ml-auto flex items-center gap-3 text-indigo-100">
             <span>Signed in as <strong className="font-medium text-white">{me}</strong></span>
