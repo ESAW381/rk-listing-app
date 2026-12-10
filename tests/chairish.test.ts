@@ -61,3 +61,18 @@ describe("Chairish age from Circa", () => {
     expect(chairishAge(r2("", "Mid-Century Modern Style Rug"))).toEqual({ used: false, period: "2020s" });
   });
 });
+
+import { firstdibsAge } from "@/lib/listing/firstdibs";
+describe("1stDibs date and period from Circa", () => {
+  const r3 = (circa: string) => ({ circa, content: "Wool" }) as SkuRecord;
+  it("years: the range, then decade / century options", () => {
+    expect(firstdibsAge(r3("1950-1959"))).toMatchObject({ date: "1950-1959", modern: false });
+    expect(firstdibsAge(r3("1950-1959")).period.options[0].slice(0, 3)).toEqual(["1950-1959", "1950s", "Mid-20th Century"]);
+    expect(firstdibsAge(r3("1850-1859")).period.options[0]).toContain("Mid-19th Century");
+    expect(firstdibsAge(r3("1920-1949")).date).toBe("1920-1949");
+  });
+  it("New: 2010 and 2010-", () => {
+    expect(firstdibsAge(r3("New"))).toMatchObject({ date: "2010", modern: true });
+    expect(firstdibsAge(r3("New")).period.options[0][0]).toBe("2010-");
+  });
+});

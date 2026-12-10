@@ -17,10 +17,22 @@
       width: ["width"],
       length: ["depth", "length"],
       origin: ["place of origin", "country of origin", "origin"],
-      period: ["period", "date of manufacture", "creation date", "date"],
+      creationDate: ["date of manufacture", "creation date"],
+      period: ["period"],
       materials: ["materials and techniques", "materials", "material"],
-      color: ["color", "colour"],
-      sku: ["reference number", "dealer reference", "inventory number", "sku", "item number"],
+      unit: ["measurement units"],
+      shape: ["measurement type"],
+      weight: ["weight"],
+      newOrUsed: ["new or pre-owned", "is this a new or pre-owned item"],
+      condition: ["item condition"],
+      wear: ["wear"],
+      conditionDetails: ["provide more details about the condition", "condition details"],
+      productionType: ["production type"],
+      leadTime: ["production lead time"],
+      discount: ["discount (off list price)", "discount"],
+      handlingTime: ["handling time"],
+      techniques: ["techniques"],
+      sku: ["rug & kilim's reference", "reference number", "dealer reference", "inventory number", "sku", "item number"],
     },
     chairish: {
       title: ["title of your listing", "title"],
@@ -43,6 +55,15 @@
   };
   // Exact fields on Chairish's form, from "Learn this form" on the real page. Selectors saved in the app still win.
   const DEFAULT_SELECTORS = {
+    "1stdibs": {
+      title: "input[name='title']", description: "textarea[name='description']", creationDate: "input[name='creationDate']",
+      period: "input[name='periods']", materials: "input[name='materials']", length: "input[name='measurements.length']",
+      width: "input[name='measurements.width']", unit: "input[name='measurements.unit']", shape: "input[name='measurements.shape']",
+      weight: "input[name='estimatedWeights']", condition: "input[name='condition.state']", wear: "input[name='wear']",
+      conditionDetails: "textarea[name='condition.description']", origin: "input[name='origins']", techniques: "input[name='techniques']",
+      price: "input[name='skus.0.listPrice.amount']", discount: "input[name='skus.0.netPrice.amount-percent-dropdown']",
+      handlingTime: "input[name='handlingTime']", sku: "input[name='skus.0.dealerReference']",
+    },
     chairish: {
       title: "#id_title", category: "#id_categories", description: "#id_description", brand: "#id_brands", style: "#id_styles",
       materials: "#id_materials", dominantColor: "#id_primary_color_code", accentColors: "#id_colors", width: "#id_dimension_width",
@@ -155,7 +176,7 @@
     }
     setNative(el, v);
     // autocomplete inputs (category, color, material) want an option picked from their list
-    const typeahead = /select from list|start typing|please select|type to search|search for/i.test(el.getAttribute("placeholder") || "");
+    const typeahead = /select from list|start typing|please select|type to search|search for|^select\b/i.test(el.getAttribute("placeholder") || "");
     if (el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") || el.getAttribute("list") || typeahead) {
       if (!(await chooseOption(v.split(",")[0]))) {
         if (typeahead) setNative(el, ""); // typed text alone isn't a value here; don't leave it looking filled
@@ -201,10 +222,17 @@
     const t = item.querySelector(":scope > .js-menu-choice-content .js-menu-choice-text");
     return canon((t || item).textContent);
   }
-  function choiceItems(group) {
+  function choiceItems(group, el) {
     // Chairish lists every choice in a tree (leaves have a checkbox); typed searches show suggestions
     const tree = Array.from(group.querySelectorAll(".js-menu-choice")).filter((li) => choiceBox(li));
     const opts = Array.from(group.querySelectorAll("[role='option'], .js-menu-suggestion-list li"));
+    // 1stDibs' dropdowns (downshift) may render their list elsewhere: follow aria-controls / aria-owns
+    if (el && !opts.length) {
+      const id = el.getAttribute("aria-controls") || el.closest("[role='combobox']")?.getAttribute("aria-owns") || el.getAttribute("aria-owns");
+      const menu = id && document.getElementById(id);
+      if (menu) opts.push(...menu.querySelectorAll("[role='option']"));
+      else opts.push(...Array.from(document.querySelectorAll("[role='listbox'] [role='option']")).filter(visible));
+    }
     return [...tree, ...opts];
   }
   const chosen = (group) => Array.from(group.querySelectorAll(".js-pill-container > *, [class*='pill' i]:not([class*='container' i]), [class*='chip' i]")).map((p) => canon(p.textContent));
@@ -237,6 +265,23 @@
     }
   }
 
+  const matches = (it, c, fuzzy) => {
+    const t = ownText(it);
+    return t === canon(c) || (fuzzy && t.startsWith(canon(c)));
+  };
+
+  /** A weight-range option ("Less than 40 lbs (18 kilos)", "40 - 150 lbs …", "More than 300 lbs") containing lbs. */
+  function weightOption(items, lbs) {
+    for (const it of items) {
+      const t = it.textContent.toLowerCase().replace(/,/g, "");
+      let m;
+      if ((m = t.match(/(?:less than|under|up to|below)\s*(\d+)/)) && lbs < Number(m[1])) return it;
+      if ((m = t.match(/(\d+)\s*(?:-|–|to)\s*(\d+)/)) && lbs >= Number(m[1]) && lbs <= Number(m[2])) return it;
+      if ((m = t.match(/(?:more than|over|greater than|above)\s*(\d+)|(\d+)\s*\+/)) && lbs >= Number(m[1] || m[2])) return it;
+    }
+    return null;
+  }
+
   /** Picks up to pick.max values; each value is a list of candidates, first one found on the page wins. */
   async function pickChoices(el, pick) {
     const group = choiceGroup(el);
@@ -247,6 +292,16 @@
     el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     el.click();
     await sleep(200);
+    if (!choiceItems(group, el).length) {
+      el.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowDown" })); // dropdowns that open by keyboard
+      await sleep(250);
+    }
+    if (pick.weightLbs !== undefined) {
+      const it = weightOption(choiceItems(group, el), pick.weightLbs);
+      const ok = it ? await clickChoice(it) : false;
+      el.blur();
+      return ok ? { picked: [it.textContent.trim()], missed: [] } : { picked: [], missed: [`about ${pick.weightLbs} lbs`] };
+    }
     const picked = [];
     const missed = [];
     for (const cands of pick.options) {
@@ -258,7 +313,7 @@
       }
       let done = null;
       for (const c of cands) {
-        const item = choiceItems(group).find((it) => ownText(it) === canon(c));
+        const item = choiceItems(group, el).find((it) => matches(it, c, pick.fuzzy));
         if (item && (await clickChoice(item))) {
           done = c;
           break;
@@ -271,13 +326,16 @@
           await typeSlowly(el, c);
           for (let i = 0; i < 12 && !done; i++) {
             await sleep(250);
-            const item = choiceItems(group).find((it) => visible(it) && ownText(it) === canon(c));
+            const item = choiceItems(group, el).find((it) => visible(it) && matches(it, c, pick.fuzzy));
             if (item && (await clickChoice(item))) done = c;
           }
           if (done) break;
         }
       }
-      if (el.value) setNative(el, ""); // leftover search text
+      // leftover search text (a single-choice dropdown may show the picked value in the box: keep that)
+      // (one picked into a pill/chip shouldn't stay typed in the box too)
+      const shownInBox = done && canon(el.value) === canon(done) && !chosen(group).includes(canon(done));
+      if (el.value && !shownInBox) setNative(el, "");
       if (done) picked.push(done);
       else missed.push(cands[0]);
     }
@@ -380,7 +438,10 @@
     await step(pickPct("id_trade_discount_percent_select", /trade|net/, c.tradePct), `Trade discount ${c.tradePct}%`);
   }
 
-  async function firstdibsExtras(listing) {
+  async function firstdibsExtras(listing, filled, missing) {
+    // Packing: "Are you able to pack the item yourself?" Yes
+    const yes = document.getElementById("packingQuestionnaire-seller");
+    if (yes) ((await tick("packingQuestionnaire-seller", /^yes$/)) ? filled : missing).push("Pack it yourself: Yes");
     if (listing.priceOnRequest) {
       const box = Array.from(document.querySelectorAll("input[type='checkbox']")).find((c) => /price (upon|on) request|por/.test(labelTextFor(c)));
       if (box && !box.checked) box.click();
@@ -540,7 +601,7 @@
       await sleep(120);
     }
     if (platform === "chairish") await chairishExtras(listing, filled, missing);
-    if (platform === "1stdibs") await firstdibsExtras(listing);
+    if (platform === "1stdibs") await firstdibsExtras(listing, filled, missing);
 
     const ph = await attachPhotos(listing.photos);
     if (!ph.ok) missing.push(`Photos (${ph.message})`);

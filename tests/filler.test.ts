@@ -310,9 +310,9 @@ describe("extension form filler", () => {
   }, 30000);
 
   it("a typeahead that only got typed text is reported, not counted as filled", async () => {
-    const f = load(`<label for="c">Color</label><input id="c" placeholder="Please select only one Dominant Color"><input type="file" accept="image/*" multiple>`);
-    const res = await f.fillListing({ job: job("1stdibs"), listing: { priceOnRequest: false, price: 1, photos, fields: [{ key: "color", label: "Color", value: "Red" }] }, settings: { selectors: {}, autoSubmit: false } });
-    expect(res.message).toMatch(/Pick from the list: Color/);
+    const f = load(`<label for="c">Place of origin</label><input id="c" placeholder="Select a location"><input type="file" accept="image/*" multiple>`);
+    const res = await f.fillListing({ job: job("1stdibs"), listing: { priceOnRequest: false, price: 1, photos, fields: [{ key: "origin", label: "Place of origin", value: "India" }] }, settings: { selectors: {}, autoSubmit: false } });
+    expect(res.message).toMatch(/Pick from the list: Place of origin/);
     expect((document.getElementById("c") as HTMLInputElement).value).toBe("");
   }, 20000);
   it("Chairish shipping and pricing: own shipping, fits in a box, free shipping, reserve 10%, trade 20%", async () => {
@@ -396,5 +396,113 @@ describe("extension form filler", () => {
       const sel = document.getElementById("id_period_made") as HTMLSelectElement;
       expect([value, sel.options[sel.selectedIndex].text]).toEqual([value, expected]);
     }
+  }, 60000);
+  it("1stDibs details: date of manufacture, period and materials picked from 1stDibs' dropdowns", async () => {
+    const PERIODS = ["2010-", "2000-2009", "1990-1999", "1960-1969", "1950-1959", "1920-1929", "Late 19th Century", "Mid-19th Century", "Early 19th Century", "18th Century"];
+    const MATERIALS = ["Cotton", "Silk", "Wool", "Wood", "Wool Felt"];
+    const dropdown = (name: string, placeholder: string, label: string) => `
+      <div><label for="${name}">${label}</label>
+        <div role="combobox" aria-owns="${name}-menu"><input id="${name}" name="${name}" placeholder="${placeholder}" aria-controls="${name}-menu"></div>
+        <ul id="${name}-menu" role="listbox"></ul><div class="chips" id="${name}-chips"></div></div>`;
+    const wire = (name: string, list: string[], multi: boolean) => {
+      const input = document.getElementById(name) as HTMLInputElement;
+      const menu = document.getElementById(`${name}-menu`)!;
+      input.addEventListener("input", () => {
+        const q = input.value.toLowerCase();
+        menu.innerHTML = "";
+        for (const t of list.filter((x) => q && x.toLowerCase().includes(q))) {
+          const li = document.createElement("li");
+          li.setAttribute("role", "option");
+          li.textContent = t;
+          li.addEventListener("click", () => {
+            if (multi) { document.getElementById(`${name}-chips`)!.insertAdjacentHTML("beforeend", `<span class="chip">${t}</span>`); input.value = ""; }
+            else { input.value = t; input.dataset.selected = t; }
+            menu.innerHTML = "";
+          });
+          menu.appendChild(li);
+        }
+      });
+    };
+    const form = `
+      <label for="cd">Date of Manufacture</label><input id="cd" name="creationDate" placeholder="Enter Year">
+      ${dropdown("periods", "Select a period", "Period")}
+      ${dropdown("materials", "Select materials", "Materials")}
+      <input type="file" accept="image/*" multiple>`;
+    const fill = async (date: string, period: string[], mats: string[][]) => {
+      const f = load(form);
+      wire("periods", PERIODS, false);
+      wire("materials", MATERIALS, true);
+      return f.fillListing({
+        job: job("1stdibs"),
+        listing: { priceOnRequest: false, price: 1, photos, fields: [
+          { key: "creationDate", label: "Date of manufacture", value: date },
+          { key: "period", label: "Period", value: period[0], pick: { options: [period], max: 1, search: true } },
+          { key: "materials", label: "Materials", value: mats.map((m) => m[0]).join(", "), pick: { options: mats, max: 4, search: true } },
+        ] },
+        settings: { selectors: {}, autoSubmit: false },
+      });
+    };
+    // vintage: Circa 1950-1959, wool on cotton
+    await fill("1950-1959", ["1950-1959", "1950s", "Mid-20th Century"], [["Wool"], ["Cotton"]]);
+    expect((document.getElementById("cd") as HTMLInputElement).value).toBe("1950-1959");
+    expect((document.getElementById("periods") as HTMLInputElement).dataset.selected).toBe("1950-1959");
+    expect((document.getElementById("periods") as HTMLInputElement).value).toBe("1950-1959"); // the picked value stays shown
+    expect(Array.from(document.querySelectorAll("#materials-chips .chip")).map((c) => c.textContent)).toEqual(["Wool", "Cotton"]);
+    // new rug: 2010 / "2010-", silk
+    await fill("2010", ["2010-", "21st Century"], [["Silk"]]);
+    expect((document.getElementById("periods") as HTMLInputElement).dataset.selected).toBe("2010-");
+    // an old decade with no exact option falls back to the century wording
+    await fill("1850-1859", ["1850-1859", "1850s", "Mid-19th Century"], [["Wool"]]);
+    expect((document.getElementById("periods") as HTMLInputElement).dataset.selected).toBe("Mid-19th Century");
+  }, 90000);
+  it("1stDibs dropdowns that open on click: weight range from the size, fuzzy wording, discount, packing Yes", async () => {
+    const dd = (name: string, label: string, list: string[]) => `
+      <div><label for="${name}">${label}</label><input id="${name}" name="${name}" placeholder="Select" aria-controls="${name}-menu"><ul id="${name}-menu" role="listbox"></ul></div>`;
+    const wireClick = (name: string, list: string[]) => {
+      const input = document.getElementById(name) as HTMLInputElement;
+      const menu = document.getElementById(`${name}-menu`)!;
+      const render = (q: string) => {
+        menu.innerHTML = "";
+        for (const t of list.filter((x) => !q || x.toLowerCase().includes(q.toLowerCase()))) {
+          const li = document.createElement("li");
+          li.setAttribute("role", "option");
+          li.textContent = t;
+          li.addEventListener("click", () => { input.value = t; input.dataset.selected = t; menu.innerHTML = ""; });
+          menu.appendChild(li);
+        }
+      };
+      input.addEventListener("click", () => render(""));
+      input.addEventListener("input", () => render(input.value));
+    };
+    const WEIGHTS = ["Less than 40 lbs (18 kilos)", "40 - 150 lbs (18 - 68 kilos)", "More than 150 lbs (68 kilos)"];
+    const USED = ["New and Made To Order", "Vintage or Antique", "Pre-Owned"];
+    const DISC = ["10%", "15%", "20%", "25%", "30%"];
+    const html = `${dd("estimatedWeights", "Weight", WEIGHTS)}${dd("used", "Is this a new or pre-owned item?", USED)}${dd("skus.0.netPrice.amount-percent-dropdown", "Discount (Off List Price)", DISC)}
+      <label><input type="radio" name="packingQuestionnaire" id="packingQuestionnaire-seller"> Yes</label><label><input type="radio" name="packingQuestionnaire" id="packingQuestionnaire-1stdibs"> No</label>
+      <input type="file" accept="image/*" multiple>`;
+    const run = async (lbs: number, used: string[]) => {
+      const f = load(html);
+      wireClick("estimatedWeights", WEIGHTS);
+      wireClick("used", USED);
+      wireClick("skus.0.netPrice.amount-percent-dropdown", DISC);
+      await f.fillListing({
+        job: job("1stdibs"),
+        listing: { priceOnRequest: false, price: 5600, photos, fields: [
+          { key: "weight", label: "Weight", value: `about ${lbs} lbs`, pick: { options: [[`${lbs} lbs`]], max: 1, weightLbs: lbs } },
+          { key: "newOrUsed", label: "New or pre-owned", value: used[0], pick: { options: [used], max: 1, search: true, fuzzy: true } },
+          { key: "discount", label: "Net price discount", value: "25%", pick: { options: [["25%"]], max: 1, search: true } },
+        ] },
+        settings: { selectors: {}, autoSubmit: false },
+      });
+    };
+    const sel = (id: string) => (document.getElementById(id) as HTMLInputElement).dataset.selected;
+    await run(22, ["New and Made To Order"]);
+    expect(sel("estimatedWeights")).toBe("Less than 40 lbs (18 kilos)");
+    expect(sel("used")).toBe("New and Made To Order");
+    expect(sel("skus.0.netPrice.amount-percent-dropdown")).toBe("25%");
+    expect((document.getElementById("packingQuestionnaire-seller") as HTMLInputElement).checked).toBe(true);
+    await run(80, ["Vintage", "Antique", "Pre-owned"]);
+    expect(sel("estimatedWeights")).toBe("40 - 150 lbs (18 - 68 kilos)");
+    expect(sel("used")).toBe("Vintage or Antique"); // "Vintage" matched the start of 1stDibs' wording
   }, 60000);
 });

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "R&K Listing Uploader",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Uploads queued Rug & Kilim listings to 1stDibs and Chairish from the R&K listing app.",
   "permissions": ["storage", "tabs", "scripting", "alarms"],
   "host_permissions": [

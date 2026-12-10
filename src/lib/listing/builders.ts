@@ -1,6 +1,7 @@
 import {
   BRAND,
   CHAIRISH_DEFAULTS,
+  FIRSTDIBS_DEFAULTS,
   chairishFitsInBox,
   ETSY_FALLBACK_TAGS,
   ETSY_SHIPPING_LINES,
@@ -10,6 +11,7 @@ import {
 } from "@/config/business";
 import type { SkuRecord } from "../doc/normalize";
 import { chairishAge, chairishPicks, type Pick } from "./chairish";
+import { firstdibsAge, firstdibsMaterials, firstdibsOrigin, firstdibsTechniques, firstdibsWeightLbs, firstdibsCondition } from "./firstdibs";
 
 export type PackField = {
   key: string;
@@ -118,25 +120,53 @@ export function etsyTags(r: SkuRecord): string[] {
 
 function build1stdibs(r: SkuRecord, price: number | null): ListingPack {
   const warnings: string[] = [];
+  const age = firstdibsAge(r);
+  const mats = firstdibsMaterials(r);
+  const condText = splitDescription(r.description).sections.find((s) => /condition/i.test(s.heading))?.body ?? "";
+  const lbs = firstdibsWeightLbs(r);
+  const shape = /\bround\b/i.test(r.thirdPartyTitle) ? "Round" : /\boval\b/i.test(r.thirdPartyTitle) ? "Oval" : "Rectangular";
+  const one = (v: string[], o: Partial<Pick> = {}): Pick => ({ options: v.length ? [v] : [], max: 1, search: true, ...o });
   return {
     platform: "1stdibs",
     warnings,
     fields: [
       { key: "title", label: "Title", value: r.thirdPartyTitle },
       { key: "description", label: "Description", value: paragraphs(r.description), multiline: true },
-      { key: "price", label: "Price (USD)", value: priceText(r, price, "1stdibs") },
-      { key: "width", label: "Width (in)", value: String(r.widthIn ?? "") },
-      { key: "length", label: "Length (in)", value: String(r.lengthIn ?? "") },
       { key: "size", label: "Size", value: sizeLine(r) },
       { key: "classifications", label: "Classifications", value: r.classifications.join(", ") },
       { key: "mainCategory", label: "Main category", value: r.mainCategory },
       { key: "subcategories", label: "Subcategories", value: r.subcategories },
-      { key: "origin", label: "Place of origin", value: r.country },
-      { key: "period", label: "Date / period", value: r.circa },
-      { key: "materials", label: "Materials", value: r.content },
+      { key: "origin", label: "Place of origin", value: firstdibsOrigin(r.country)[0] ?? r.country, pick: one(firstdibsOrigin(r.country)) },
+      { key: "creationDate", label: "Date of manufacture", value: age.date, hint: age.modern ? "New rug: the team's standard date" : undefined },
+      { key: "period", label: "Period", value: age.period.options[0][0], pick: age.period },
+      { key: "materials", label: "Materials", value: mats.options.map((o) => o[0]).join(", ") || r.content, pick: mats },
+      { key: "unit", label: "Measurement units", value: FIRSTDIBS_DEFAULTS.measurementUnit, pick: one([FIRSTDIBS_DEFAULTS.measurementUnit, "Inches"], { fuzzy: true }) },
+      { key: "shape", label: "Measurement type", value: shape, pick: one([shape]) },
+      { key: "length", label: "Length (in)", value: String(r.lengthIn ?? "") },
+      { key: "width", label: "Width (in)", value: String(r.widthIn ?? "") },
+      ...(lbs !== null ? [{ key: "weight", label: "Weight", value: `about ${lbs} lbs`, hint: "Estimated from the size", pick: { options: [[`${lbs} lbs`]], max: 1, weightLbs: lbs } }] : []),
+      ...(age.modern
+        ? [
+            { key: "newOrUsed", label: "New or pre-owned", value: "New and Made To Order", pick: one(["New and Made To Order"], { fuzzy: true }) },
+            { key: "condition", label: "Item condition", value: "New", pick: one(["New"]) },
+            { key: "productionType", label: "Production type", value: "Current Production", pick: one(["Current Production"], { fuzzy: true }) },
+            { key: "leadTime", label: "Production lead time", value: "Available Now", pick: one(["Available Now"], { fuzzy: true }) },
+          ]
+        : [
+            { key: "newOrUsed", label: "New or pre-owned", value: "Vintage", pick: one(["Vintage", "Antique", "Pre-owned", "Pre-Owned", "Used"], { fuzzy: true }) },
+            { key: "condition", label: "Item condition", value: firstdibsCondition(condText, r)[0], pick: one(firstdibsCondition(condText, r), { fuzzy: true }) },
+            { key: "wear", label: "Wear", value: "Wear consistent with age and use", pick: one(["Wear consistent with age and use"], { fuzzy: true }) },
+            ...(condText ? [{ key: "conditionDetails", label: "Condition details", value: condText, multiline: true }] : []),
+          ]),
+      { key: "price", label: "Price (USD)", value: priceText(r, price, "1stdibs") },
+      ...(!r.priceOnRequest && price !== null
+        ? [{ key: "discount", label: "Net price discount", value: `${FIRSTDIBS_DEFAULTS.netDiscountPct}%`, hint: `Net price ${Math.round(price * (1 - FIRSTDIBS_DEFAULTS.netDiscountPct / 100))}`, pick: one([`${FIRSTDIBS_DEFAULTS.netDiscountPct}%`]) }]
+        : []),
+      { key: "handlingTime", label: "Handling time", value: FIRSTDIBS_DEFAULTS.handlingTime, pick: one([FIRSTDIBS_DEFAULTS.handlingTime]) },
+      { key: "techniques", label: "Techniques", value: firstdibsTechniques(r)[0], pick: one(firstdibsTechniques(r)) },
       { key: "color", label: "Color", value: r.colors.join(", ") },
       { key: "altText", label: "Image alt text", value: r.altText },
-      { key: "sku", label: "SKU / reference", value: r.sku },
+      { key: "sku", label: "Rug & Kilim's reference", value: `${r.sku}${FIRSTDIBS_DEFAULTS.referenceSuffix}` },
     ],
   };
 }

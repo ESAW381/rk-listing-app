@@ -93,6 +93,16 @@ export const TERMINOLOGY_REPLACEMENTS: Record<string, string> = {
  * Turkey, Belgium and Europe were added as the obvious matches; India and Uzbekistan are open questions, so the VA picks.
  * Editable in Settings → 1stDibs; the saved list replaces this one.
  */
+/** 1stDibs "Date of Manufacture" for a new (modern) rug, as the team enters it; Period is then "2010-". */
+export const FIRSTDIBS_NEW_DATE = "2010";
+/** 1stDibs listing defaults, as the team fills them (net price = list price − this %). */
+export const FIRSTDIBS_DEFAULTS = {
+  netDiscountPct: 25,
+  handlingTime: "3 Business Days",
+  measurementUnit: "Inches (in)",
+  referenceSuffix: " Rug&Kilim", // "38448 Rug&Kilim"
+};
+
 export const FIRSTDIBS_CATEGORY_BY_COUNTRY: Record<string, string> = {
   Spain: "Europe",
   Sweden: "Europe",

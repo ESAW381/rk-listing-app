@@ -5,7 +5,16 @@ import type { SkuRecord } from "../doc/normalize";
  * Each value here is an ordered list of candidates: the extension picks the first one that exists in the list
  * on the page, so a close-but-unknown word falls back to a broader one ("Rust" → "Burnt Orange" → "Orange").
  */
-export type Pick = { options: string[][]; max: number; /** values come from a server search, not a list on the page */ search?: boolean };
+export type Pick = {
+  options: string[][];
+  max: number;
+  /** values come from a server search, not a list on the page */
+  search?: boolean;
+  /** accept an option that starts with the candidate (for lists whose exact wording isn't known) */
+  fuzzy?: boolean;
+  /** pick the option whose weight range (lbs, the first numbers in its text) contains this */
+  weightLbs?: number;
+};
 
 const title = (s: string) => s.trim().toLowerCase().replace(/(^|[\s-])\w/g, (m) => m.toUpperCase());
 const uniq = (a: string[]) => [...new Set(a.filter(Boolean))];

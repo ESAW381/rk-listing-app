@@ -78,7 +78,8 @@ export async function POST(req: Request) {
 /** A reviewer's edit wins over the built-in candidates: pick exactly the values they typed. */
 function pickFor(f: PackField) {
   if (!f.pick) return undefined;
+  if (f.pick.weightLbs !== undefined) return f.pick;
   const firsts = f.pick.options.slice(0, f.pick.max).map((o) => o[0]).join(", ");
   if (f.pick.options.length && f.value === firsts) return f.pick;
-  return { options: f.value.split(/\s*,\s*/).filter(Boolean).map((v) => [v]), max: f.pick.max, search: f.pick.search };
+  return { options: f.value.split(/\s*,\s*/).filter(Boolean).map((v) => [v]), max: f.pick.max, search: f.pick.search, fuzzy: f.pick.fuzzy };
 }
